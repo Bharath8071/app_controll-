@@ -1,4 +1,4 @@
-﻿package com.bharath.focusguard.ui.main
+package com.bharath.focusguard.ui.main
 
 import android.app.Application
 import android.content.pm.ApplicationInfo
@@ -55,15 +55,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         prefs.controllerEnabled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     /**
-     * Gate mode.
-     * true  = Overlay Mode (default): overlay draws on top of the monitored app.
-     * false = Activity Mode: GateActivity opens instead.
+     * Verdiqt Home theme preference.
+     * false = White Studio (light, default), true = Dark Grid.
      */
-    val appMode: StateFlow<Boolean> =
-        prefs.appMode.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+    val katonDarkTheme: StateFlow<Boolean> =
+        prefs.katonDarkTheme.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
-    fun setAppMode(overlayMode: Boolean) {
-        viewModelScope.launch { prefs.setAppMode(overlayMode) }
+    fun setKatonDarkTheme(dark: Boolean) {
+        viewModelScope.launch { prefs.setKatonDarkTheme(dark) }
     }
 
     /**
@@ -142,12 +141,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     var weeklyRealUsage by androidx.compose.runtime.mutableStateOf<List<com.bharath.focusguard.data.local.entities.AppDaily>>(emptyList())
         private set
 
+    /** Real phone-wide usage for today across all user apps (for the Home pie chart). */
+    var todayPhoneUsage by androidx.compose.runtime.mutableStateOf<List<Pair<String, Long>>>(emptyList())
+        private set
+
     fun loadUsageCard(app: android.app.Application) {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             // Read the monitored packages from the DB instead of the UI state so
             // the very first onResume (before the flow is subscribed) still works.
             val packages = db.monitoredAppDao().getAllApps().first().map { it.packageName }.toSet()
             val rows = com.bharath.focusguard.util.UsageStatsHelper.queryLast7Days(app, packages)
+            val todayAll = com.bharath.focusguard.util.UsageStatsHelper.queryTodayAllApps(app)
             val perDay = com.bharath.focusguard.util.UsageStatsHelper.queryLast7DaysPerDay(app, packages)
                 .map {
                     com.bharath.focusguard.data.local.entities.AppDaily(
@@ -158,6 +162,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 usageTop = rows
+                todayPhoneUsage = todayAll
                 weeklyRealUsage = perDay
             }
         }

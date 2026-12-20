@@ -89,6 +89,7 @@ class MainActivity : ComponentActivity() {
                     val token by viewModel.notionToken.collectAsState()
                     val databaseId by viewModel.notionDatabaseId.collectAsState()
                     val controllerEnabled by viewModel.controllerEnabled.collectAsState()
+                    val katonDarkTheme by viewModel.katonDarkTheme.collectAsState()
 
                     val installedApps by produceState<List<ApplicationInfo>>(initialValue = emptyList()) {
                         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -121,10 +122,10 @@ class MainActivity : ComponentActivity() {
                         currentTab = tab,
                         onTab = {
                             tab = it
-                            // Refresh whenever the Stats tab is opened; otherwise
+                            // Refresh whenever Home or Stats tab is opened; otherwise
                             // session/usage rows written while the app was in the
                             // background may not be reflected until the next resume.
-                            if (it == 1) {
+                            if (it == 0 || it == 1) {
                                 viewModel.refreshStats()
                                 viewModel.loadUsageCard(application)
                             }
@@ -140,9 +141,10 @@ class MainActivity : ComponentActivity() {
                         onBlockNow = { showBlockNow = true },
                         usageGranted = usageAccessGranted.value,
                         usageTop = viewModel.usageTop,
+                        todayPhoneUsage = viewModel.todayPhoneUsage,
                         onRequestUsage = { PermissionUtils.requestUsageAccess(this@MainActivity) },
-                        appMode = viewModel.appMode.collectAsState().value,
-                        onSetAppMode = viewModel::setAppMode,
+                        darkTheme = katonDarkTheme,
+                        onToggleTheme = { viewModel.setKatonDarkTheme(!katonDarkTheme) },
                     )
                     if (showEditor) {
                         WindowEditorDialog(
@@ -225,9 +227,10 @@ fun MainScreen(
     onBlockNow: () -> Unit = {},
     usageGranted: Boolean = false,
     usageTop: List<Pair<String, Long>> = emptyList(),
+    todayPhoneUsage: List<Pair<String, Long>> = emptyList(),
     onRequestUsage: () -> Unit = {},
-    appMode: Boolean = true,
-    onSetAppMode: (Boolean) -> Unit = {},
+    darkTheme: Boolean = false,
+    onToggleTheme: () -> Unit = {},
 ) {
     var showPicker by remember { mutableStateOf(false) }
     var showNotion by remember { mutableStateOf(false) }
@@ -248,88 +251,136 @@ fun MainScreen(
     val tabEmojis = listOf("🏠", "📊", "⚙️")
 
     Scaffold(
-        containerColor = FgColor.BgDot,
+        containerColor = if (currentTab == 0) {
+            if (darkTheme) Color(0xFF060606) else Color(0xFFEFEEF3)
+        } else {
+            FgColor.BgDot
+        },
         bottomBar = {
-            // Hand-drawn sketch tab bar
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(FgColor.Paper)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .sketchBorder(color = FgColor.Line, strokeWidth = 1.5.dp, cornerRadius = 0.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                tabLabels.forEachIndexed { i, label ->
-                    val selected = currentTab == i
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(4.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (selected) tabColors[i] else Color.Transparent)
-                            .clickable { onTab(i) }
-                            .then(
-                                if (selected) Modifier.sketchBorder(
-                                    color = FgColor.Ink, strokeWidth = 1.8.dp, cornerRadius = 12.dp
-                                ) else Modifier
-                            )
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(tabEmojis[i], fontSize = 18.sp)
-                            Text(
-                                label,
-                                color = FgColor.Ink,
-                                fontSize = 11.sp,
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                            )
+            if (currentTab == 0) {
+                KatonBottomTabBar(
+                    darkTheme = darkTheme,
+                    currentTab = currentTab,
+                    onTab = onTab,
+                )
+            } else {
+                // Hand-drawn sketch tab bar for Stats & Settings
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(FgColor.Paper)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .sketchBorder(color = FgColor.Line, strokeWidth = 1.5.dp, cornerRadius = 0.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    tabLabels.forEachIndexed { i, label ->
+                        val selected = currentTab == i
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(4.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (selected) tabColors[i] else Color.Transparent)
+                                .clickable { onTab(i) }
+                                .then(
+                                    if (selected) Modifier.sketchBorder(
+                                        color = FgColor.Ink, strokeWidth = 1.8.dp, cornerRadius = 12.dp
+                                    ) else Modifier
+                                )
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(tabEmojis[i], fontSize = 18.sp)
+                                Text(
+                                    label,
+                                    color = FgColor.Ink,
+                                    fontSize = 11.sp,
+                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
                         }
                     }
                 }
             }
         },
         topBar = {
-            TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("🛡️", fontSize = 22.sp)
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            "FocusGuard",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            color = FgColor.Ink
-                        )
-                    }
-                },
-                actions = {
-                    // Shield status pill — sketch style
-                    val pillBg = if (controllerEnabled) FgColor.GreenSoft else FgColor.YellowPad
-                    val pillText = if (controllerEnabled) "Active" else "Paused"
-                    Box(
-                        modifier = Modifier
-                            .padding(end = 16.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(pillBg)
-                            .sketchBorder(
-                                color = if (controllerEnabled) FgColor.Green else FgColor.Red,
-                                strokeWidth = 1.5.dp, cornerRadius = 50.dp
+            if (currentTab != 0) {
+                TopAppBar(
+                    title = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("🛡️", fontSize = 22.sp)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "FocusGuard",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 20.sp,
+                                color = FgColor.Ink
                             )
-                            .padding(horizontal = 10.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            pillText,
-                            color = if (controllerEnabled) FgColor.TideInk else FgColor.Red,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = FgColor.Paper)
-            )
+                        }
+                    },
+                    actions = {
+                        // Shield status pill — sketch style
+                        val pillBg = if (controllerEnabled) FgColor.GreenSoft else FgColor.YellowPad
+                        val pillText = if (controllerEnabled) "Active" else "Paused"
+                        Box(
+                            modifier = Modifier
+                                .padding(end = 16.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(pillBg)
+                                .sketchBorder(
+                                    color = if (controllerEnabled) FgColor.Green else FgColor.Red,
+                                    strokeWidth = 1.5.dp, cornerRadius = 50.dp
+                                )
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                pillText,
+                                color = if (controllerEnabled) FgColor.TideInk else FgColor.Red,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = FgColor.Paper)
+                )
+            }
         }
     ) { padding ->
+        val context = androidx.compose.ui.platform.LocalContext.current
+        var hasNotificationAccess by remember { mutableStateOf(PermissionUtils.hasNotificationPermission(context)) }
+
+        if (currentTab == 0) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+                KatonHomeScreen(
+                    apps = apps,
+                    packageManager = packageManager,
+                    controllerEnabled = controllerEnabled,
+                    darkTheme = darkTheme,
+                    onToggleTheme = onToggleTheme,
+                    onSetControllerEnabled = onSetControllerEnabled,
+                    usageGranted = usageGranted,
+                    todayPhoneUsage = todayPhoneUsage,
+                    onRequestUsage = onRequestUsage,
+                    notificationGranted = hasNotificationAccess,
+                    onRequestNotification = {
+                        onRequestNotificationPermission()
+                        hasNotificationAccess = PermissionUtils.hasNotificationPermission(context)
+                    },
+                    onOpenPermissions = onOpenPermissions,
+                    onAddAppClick = { showPicker = true },
+                    onEditBudget = { editingApp = it },
+                    onRemoveApp = onRemove,
+                    onBlockNow = onBlockNow,
+                    notionConnected = notionToken.isNotBlank(),
+                    onOpenNotion = { showNotion = true },
+                )
+            }
+        } else {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -341,8 +392,6 @@ fun MainScreen(
                     .padding(padding)
                     .padding(horizontal = 14.dp)
             ) {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                var hasNotificationAccess by remember { mutableStateOf(PermissionUtils.hasNotificationPermission(context)) }
                 PermissionBanner(onFix = onOpenPermissions)
 
                 when (currentTab) {
@@ -364,46 +413,6 @@ fun MainScreen(
                                     windows = windows, activeNow = false,
                                     onToggle = onToggleWindow, onDelete = onDeleteWindow, onAdd = onAddWindow
                                 )
-                            }
-                            item {
-                                // ── Gate Mode Toggle ──
-                                SketchCard(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    bgColor = if (appMode) FgColor.BlueSoft else FgColor.GreenSoft
-                                ) {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(if (appMode) "📱" else "🚪", fontSize = 22.sp)
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                "Gate Mode",
-                                                color = FgColor.Ink,
-                                                fontWeight = FontWeight.Bold,
-                                                fontSize = 15.sp
-                                            )
-                                            Text(
-                                                if (appMode) "Overlay — appears on top of the app"
-                                                else "App — opens FocusGuard screen",
-                                                color = FgColor.Slate,
-                                                fontSize = 12.sp
-                                            )
-                                        }
-                                        Switch(
-                                            checked = appMode,
-                                            onCheckedChange = { onSetAppMode(it) },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = FgColor.Paper,
-                                                checkedTrackColor = FgColor.Blue,
-                                                uncheckedThumbColor = FgColor.Slate,
-                                                uncheckedTrackColor = FgColor.Line,
-                                                uncheckedBorderColor = FgColor.Slate
-                                            )
-                                        )
-                                    }
-                                }
                             }
                             item {
                                 SketchButton(
@@ -428,238 +437,11 @@ fun MainScreen(
                         return@Column
                     }
                 }
-
-                // ── Tab 0: Home ──
-                // Scroll the whole tab as one page. Previously the outer Column
-                // was fixed, so on shorter screens the cards above the app list
-                // consumed the height and the page could not scroll.
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState())
-                ) {
-                HomeCards(
-                    minutesLeft = (budgetPerDay - apps.sumOf { it.minutesUsedToday }).coerceAtLeast(0),
-                    budgetTotal = budgetPerDay, windows = windows, streak = streak,
-                    onBlockNow = onBlockNow, onOpenAnalytics = { onTab(1) },
-                    usageGranted = usageGranted, usageTop = usageTop, onRequestUsage = onRequestUsage,
-                    appLabels = appLabels
-                )
-
-                Spacer(Modifier.height(8.dp))
-
-                // Notification banner (sketch amber card)
-                if (!hasNotificationAccess) {
-                    SketchCard(
-                        modifier = Modifier.fillMaxWidth(),
-                        bgColor = FgColor.YellowPad
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("🔔", fontSize = 18.sp)
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "Session Alerts Off",
-                                    color = FgColor.Ink,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                )
-                                Text(
-                                    "Enable to get 1-min warnings.",
-                                    color = FgColor.Slate,
-                                    fontSize = 11.sp
-                                )
-                            }
-                            TextButton(onClick = {
-                                onRequestNotificationPermission()
-                                hasNotificationAccess = PermissionUtils.hasNotificationPermission(context)
-                            }) {
-                                Text("Enable", color = FgColor.Blue, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                }
-
-                // Usage overview sketch card (yellow sticky)
-                SketchCard(
-                    modifier = Modifier.fillMaxWidth().rotate(-0.5f),
-                    bgColor = FgColor.YellowPad
-                ) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(
-                            "TODAY'S USAGE",
-                            color = FgColor.Slate,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.5.sp
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.Bottom
-                        ) {
-                            Column {
-                                Text(
-                                    "${totalUsed}m used",
-                                    color = FgColor.Ink,
-                                    fontSize = 22.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text("of ${totalBudget}m budget", color = FgColor.Slate, fontSize = 12.sp)
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(FgColor.BlueSoft)
-                                    .sketchBorder(FgColor.Blue, strokeWidth = 1.5.dp, cornerRadius = 8.dp)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    "${apps.size} gated",
-                                    color = FgColor.Blue,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        val progress = if (totalBudget > 0) (totalUsed.toFloat() / totalBudget).coerceIn(0f, 1f) else 0f
-                        TideLine(
-                            progress = progress,
-                            color = when {
-                                progress >= 1f -> FgColor.Red
-                                progress >= 0.7f -> Color(0xFFF59E0B)
-                                else -> FgColor.Green
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            height = 10.dp
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                // App Controller master toggle — sketch card
-                SketchCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    bgColor = if (controllerEnabled) FgColor.GreenSoft else FgColor.YellowPad
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(if (controllerEnabled) "🛡️" else "⏸️", fontSize = 22.sp)
-                        Spacer(Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                "App Controller",
-                                color = FgColor.Ink,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 15.sp
-                            )
-                            Text(
-                                if (controllerEnabled) "Blocking active"
-                                else "Paused — resumes at midnight",
-                                color = if (controllerEnabled) FgColor.TideInk else FgColor.Red,
-                                fontSize = 12.sp
-                            )
-                        }
-                        Switch(
-                            checked = controllerEnabled,
-                            onCheckedChange = { onSetControllerEnabled(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = FgColor.Paper,
-                                checkedTrackColor = FgColor.Green,
-                                uncheckedThumbColor = FgColor.Slate,
-                                uncheckedTrackColor = FgColor.Line,
-                                uncheckedBorderColor = FgColor.Slate
-                            )
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                Text(
-                    "Monitored Apps",
-                    color = FgColor.Ink,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold
-                )
-
-                Spacer(Modifier.height(6.dp))
-
-                if (apps.isEmpty()) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "No apps yet.\nTap below to add one.",
-                            color = FgColor.Slate,
-                            textAlign = TextAlign.Center,
-                            fontSize = 14.sp
-                        )
-                    }
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        apps.forEach { row ->
-                            MonitoredAppCard(
-                                row = row,
-                                packageManager = packageManager,
-                                onEditBudget = { editingApp = row.app },
-                                onRemove = { onRemove(row.app) }
-                            )
-                        }
-                    }
-                }
-
-                Spacer(Modifier.height(10.dp))
-
-                SketchButton(
-                    onClick = { showPicker = true },
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    fillColor = FgColor.YellowPad, hatched = true, hatchColor1 = FgColor.YellowPad, hatchColor2 = FgColor.Yellow
-                ) {
-                    Text("+ Add App to Gate", color = FgColor.Ink, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                SketchButton(
-                    onClick = { showNotion = true },
-                    modifier = Modifier.fillMaxWidth().height(46.dp),
-                    fillColor = FgColor.Paper, textColor = FgColor.Ink
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .background(
-                                    if (notionToken.isNotBlank()) FgColor.Green else FgColor.Slate,
-                                    CircleShape
-                                )
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            if (notionToken.isBlank()) "Connect Notion" else "Notion Connected ✓",
-                            color = FgColor.Ink,
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 14.sp
-                        )
-                    }
-                }
-
-                Spacer(Modifier.height(12.dp))
-                } // end Home tab scroll
             }
         }
+        }
     }
+
 
     if (showPicker) {
         AppPickerDialog(
@@ -1080,7 +862,7 @@ private fun NotionSettingsDialog(
     )
 }
 
-private fun drawableToBitmap(drawable: Drawable): Bitmap {
+internal fun drawableToBitmap(drawable: Drawable): Bitmap {
     // BUG-017 fix: Cap icon dimensions at 96px to prevent loading 22MB+ of adaptive icon bitmaps.
     val maxSize = 96
     val rawWidth = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else maxSize

@@ -97,15 +97,7 @@ class FocusGuardAccessibilityService : AccessibilityService() {
     @Volatile private var wasWindowActive: Boolean = false
     @Volatile private var lastWindowName: String = "Block"
 
-    /**
-     * In-memory mirror of UserPreferences.appMode.
-     * true  = Overlay Mode (default): overlay draws on top of the monitored app.
-     * false = Activity Mode: GateActivity opens instead of an overlay.
-     * Defaults to true so the overlay path runs before the first prefs read completes.
-     */
-    @Volatile private var appModeOverlay: Boolean = true
-
-    /** Receives session-start signals from GateActivity in Activity Mode. */
+    /** Receives session-start signals from GateActivity (Activity Mode). */
     private val sessionStartReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != ACTION_SESSION_START) return
@@ -277,17 +269,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 }
             } catch (e: Exception) {
                 android.util.Log.e("FocusGuard", "Failed to collect controllerEnabled", e)
-            }
-        }
-
-        // Mirror appMode into the fast in-memory flag (O(1) per accessibility event)
-        serviceScope.launch {
-            try {
-                prefs.appMode.collect { overlayMode ->
-                    appModeOverlay = overlayMode
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("FocusGuard", "Failed to collect appMode", e)
             }
         }
 
@@ -608,16 +589,8 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 exitToHome(pkg)
                 showToast("🔒 Daily limit reached for " + monitored.displayName + ".")
             } else {
-                // â”€â”€ GATE: Budget remains. Branch on appMode â”€â”€
-                if (appModeOverlay) {
-                    // Overlay Mode (default): draw checklist + picker on top of the monitored app
-                    overlayManager.showChecklistThenPicker(monitored, minutesLeft) { pickedMinutes ->
-                        startSession(monitored, pickedMinutes)
-                    }
-                } else {
-                    // Activity Mode: open GateActivity; session started via broadcast on pick
-                    launchGateActivity(monitored, minutesLeft)
-                }
+                // Always use Activity Mode (GateActivity); session started via broadcast on pick.
+                launchGateActivity(monitored, minutesLeft)
             }
         }
     }

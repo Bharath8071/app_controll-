@@ -63,14 +63,13 @@ class UserPreferences(private val context: Context) {
     }
 
     /**
-     * Gate mode: true = Overlay Mode (overlay draws on top of the monitored app — current behavior).
-     *            false = Activity Mode (FocusGuard's own GateActivity opens instead of an overlay).
-     * Defaults to true so existing installs keep their current behavior.
+     * Persisted Home theme preference for the Verdiqt design:
+     * false = White Studio (light, default), true = Dark Grid.
      */
-    val appMode: Flow<Boolean> = context.dataStore.data.map { it[APP_MODE] ?: true }
+    val katonDarkTheme: Flow<Boolean> = context.dataStore.data.map { it[KATON_DARK_THEME] ?: false }
 
-    suspend fun setAppMode(overlayMode: Boolean) {
-        context.dataStore.edit { prefs -> prefs[APP_MODE] = overlayMode }
+    suspend fun setKatonDarkTheme(dark: Boolean) {
+        context.dataStore.edit { prefs -> prefs[KATON_DARK_THEME] = dark }
     }
 
     companion object {
@@ -79,6 +78,6 @@ class UserPreferences(private val context: Context) {
         private val CONTROLLER_ENABLED = booleanPreferencesKey("controller_enabled")
         private val DISABLED_UNTIL_DATE = stringPreferencesKey("disabled_until_date")
         private val ONBOARDING_STEP = intPreferencesKey("onboarding_step")
-        private val APP_MODE = booleanPreferencesKey("app_mode")
+        private val KATON_DARK_THEME = booleanPreferencesKey("katon_dark_theme")
     }
 }

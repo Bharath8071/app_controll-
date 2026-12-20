@@ -16,7 +16,7 @@ import kotlinx.coroutines.*
 /**
  * Activity Mode gate screen.
  *
- * Opened by FocusGuardAccessibilityService when appMode = false.
+ * Opened by FocusGuardAccessibilityService in Activity Mode (the sole gating mode).
  * Shows the same ChecklistScreen → TimePickerScreen flow as the overlay.
  *
  * On time picked:

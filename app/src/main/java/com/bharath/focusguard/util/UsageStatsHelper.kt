@@ -63,6 +63,58 @@ object UsageStatsHelper {
         } catch (_: Exception) { emptyList() }
     }
 
+    /** One slice in the Home "Total time on phone" pie chart. */
+    data class PieSlice(
+        val label: String,
+        val millis: Long,
+        val isOther: Boolean = false
+    )
+
+    /**
+     * Real phone-wide usage across user-facing apps for today (midnight to now).
+     * Returns an empty list if Usage Access permission is not granted.
+     */
+    fun queryTodayAllApps(context: Context): List<Pair<String, Long>> {
+        if (!PermissionUtils.hasUsageAccess(context)) return emptyList()
+        return try {
+            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyList()
+            val zone = ZoneId.systemDefault()
+            val start = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+            val end = System.currentTimeMillis()
+            if (end <= start) return emptyList()
+            val stats = usm.queryAndAggregateUsageStats(start, end) ?: return emptyList()
+            val selfPkg = context.packageName
+            stats.values
+                .filter { it.totalTimeInForeground >= 60_000L && it.packageName != selfPkg }
+                .groupBy { it.packageName }
+                .map { (pkg, entries) -> pkg to entries.sumOf { it.totalTimeInForeground } }
+                .sortedByDescending { it.second }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Pure: converts `(packageName, millis)` pairs into at most 4 pie slices:
+     * the top 3 apps individually plus a summed "Other" slice when more exist.
+     */
+    fun topThreePlusOther(
+        rows: List<Pair<String, Long>>,
+        labelFor: (String) -> String
+    ): List<PieSlice> {
+        val positive = rows.filter { it.second > 0L }.sortedByDescending { it.second }
+        if (positive.isEmpty()) return emptyList()
+        val top = positive.take(3).map { (pkg, ms) ->
+            PieSlice(label = labelFor(pkg), millis = ms, isOther = false)
+        }
+        val restMs = positive.drop(3).sumOf { it.second }
+        return if (restMs > 0L) {
+            top + PieSlice(label = "Other", millis = restMs, isOther = true)
+        } else {
+            top
+        }
+    }
+
     /** Pure: sum foreground millis per package for testability. */
     fun bucketize(rows: List<Pair<String, Long>>, packages: Set<String>): List<Pair<String, Long>> {
         val map = mutableMapOf<String, Long>()
