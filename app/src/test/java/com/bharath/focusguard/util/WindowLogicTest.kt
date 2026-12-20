@@ -32,4 +32,13 @@ class WindowLogicTest {
         assertTrue(WindowLogic.domainMatches("reddit.com", "old.reddit.com"))
         assertFalse(WindowLogic.domainMatches("reddit.com", "notreddit.com"))
     }
+
+    @Test fun focusDayKeyRollsOverAt1Am() {
+        val lateNight = LocalDateTime.of(2026, 12, 20, 23, 45)
+        val afterMidnight = LocalDateTime.of(2026, 12, 21, 0, 30)
+        val atOneAm = LocalDateTime.of(2026, 12, 21, 1, 0)
+        assertEquals("2026-12-20", WindowLogic.focusDayKey(lateNight))
+        assertEquals("2026-12-20", WindowLogic.focusDayKey(afterMidnight))
+        assertEquals("2026-12-21", WindowLogic.focusDayKey(atOneAm))
+    }
 }

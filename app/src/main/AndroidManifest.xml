@@ -39,6 +39,9 @@
     <!-- Required by WorkManager for reliable background execution -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
+    <!-- Tactile feedback when interacting with the mascot controller -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- RECEIVE_BOOT_COMPLETED so WorkManager and alarms survive device reboots -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 

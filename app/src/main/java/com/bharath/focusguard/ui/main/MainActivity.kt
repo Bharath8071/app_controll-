@@ -251,6 +251,7 @@ fun MainScreen(
     val tabEmojis = listOf("🏠", "📊", "⚙️")
 
     Scaffold(
+        contentWindowInsets = if (currentTab == 0) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
         containerColor = if (currentTab == 0) {
             if (darkTheme) Color(0xFF060606) else Color(0xFFEFEEF3)
         } else {
@@ -269,6 +270,7 @@ fun MainScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(FgColor.Paper)
+                        .navigationBarsPadding()
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                         .sketchBorder(color = FgColor.Line, strokeWidth = 1.5.dp, cornerRadius = 0.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly

@@ -23,6 +23,7 @@ import com.bharath.focusguard.ui.gate.GateActivity
 import com.bharath.focusguard.util.NotificationHelper
 import com.bharath.focusguard.util.PermissionUtils
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
@@ -272,26 +273,26 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             }
         }
 
-        // Auto-re-enable at midnight: check if disabledUntilDate no longer matches today's date.
-        // The 1-second ticker causes a date check via todayDateString() every second, but we
-        // only write to DataStore when actually needed (day rollover), so this is very cheap.
+        // Auto-re-enable at 01:00 AM: check logical focus day immediately and every 60s.
         serviceScope.launch {
-            try {
-                prefs.disabledUntilDate.collect { disabledDate ->
-                    if (disabledDate.isNotEmpty() && !controllerActive) {
-                        val today = todayDateString()
-                        if (today != disabledDate) {
-                            // A new day has started â€” auto-re-enable the controller
-                            android.util.Log.i("FocusGuard", "Midnight passed â€” auto-enabling App Controller")
+            while (true) {
+                try {
+                    if (!controllerActive) {
+                        val disabledDate = prefs.disabledUntilDate.first()
+                        if (disabledDate.isNotEmpty() && com.bharath.focusguard.util.WindowLogic.focusDayKey() != disabledDate) {
+                            android.util.Log.i("FocusGuard", "1:00 AM passed - auto-reviving App Controller")
                             prefs.enableController()
                             withContext(Dispatchers.Main) {
-                                showToast("ðŸ›¡ï¸ App Controller auto-enabled for the new day")
+                                showToast("App Controller revived for the new day")
                             }
                         }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    android.util.Log.e("FocusGuard", "Failed 1 AM auto-revive check", e)
                 }
-            } catch (e: Exception) {
-                android.util.Log.e("FocusGuard", "Failed to collect disabledUntilDate", e)
+                kotlinx.coroutines.delay(60_000L)
             }
         }
 

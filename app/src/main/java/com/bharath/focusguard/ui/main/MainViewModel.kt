@@ -75,7 +75,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (enabled) {
                 prefs.enableController()
             } else {
-                prefs.disableController(today())
+                prefs.disableController(com.bharath.focusguard.util.WindowLogic.focusDayKey())
             }
         }
     }

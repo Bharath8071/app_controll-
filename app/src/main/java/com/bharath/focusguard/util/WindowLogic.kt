@@ -63,6 +63,14 @@ object WindowLogic {
         return s
     }
 
+    /**
+     * Logical focus day that rolls over at 01:00 AM instead of midnight.
+     * Disabling the controller during the day (or between 00:00 and 00:59)
+     * will automatically revive it at 01:00 AM.
+     */
+    fun focusDayKey(now: LocalDateTime = LocalDateTime.now()): String =
+        now.minusHours(1).toLocalDate().toString()
+
     fun domainMatches(pattern: String, host: String): Boolean {
         val p = pattern.trim().lowercase().removePrefix("http://").removePrefix("https://").substringBefore("/").removePrefix("www.")
         val h = host.trim().lowercase().substringBefore(":").removePrefix("www.")
