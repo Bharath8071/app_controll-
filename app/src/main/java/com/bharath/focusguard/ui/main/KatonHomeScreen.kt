@@ -416,7 +416,7 @@ fun KatonHomeScreen(
                             shakePx = shakeOffset.value,
                             hitFlash = hitFlash,
                             popups = popups,
-                            onTapMascot = ::handleMascotTap,
+                            onTapMascot = { handleMascotTap() },
                             onCancel = {
                                 beatMode = false
                                 mascotHp = MAX_MASCOT_HP
@@ -580,7 +580,7 @@ fun KatonHomeScreen(
                         ActiveSectionCard(
                             colors = colors,
                             controllerEnabled = controllerEnabled,
-                            onToggleController = ::handleAppControllerToggle,
+                            onToggleController = { handleAppControllerToggle(it) },
                             modifier = Modifier.weight(1f),
                         )
                     }
