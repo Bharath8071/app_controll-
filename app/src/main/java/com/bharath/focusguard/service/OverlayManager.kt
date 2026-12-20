@@ -10,6 +10,7 @@ import android.os.Looper
 import android.view.Gravity
 import android.view.WindowManager
 import androidx.compose.material3.MaterialTheme
+import com.bharath.focusguard.ui.theme.KatonTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.ComposeView
 import com.bharath.focusguard.data.local.AppDatabase
@@ -184,7 +185,7 @@ class OverlayManager(private val context: Context) {
             if (generation != overlayGeneration) return@launch
 
             val view = context.createOverlayComposeView(onBackPressed = { goHome() }) {
-                MaterialTheme {
+                KatonTheme {
                     var current by remember { mutableStateOf(cachedTasks) }
 
                     // Asynchronous Notion background sync updates tasks live
@@ -222,7 +223,7 @@ class OverlayManager(private val context: Context) {
         currentPackage = app.packageName
         overlayGeneration++
         val view = context.createOverlayComposeView(onBackPressed = { goHome() }) {
-            MaterialTheme {
+            KatonTheme {
                 TimePickerScreen(
                     appName = app.displayName,
                     minutesLeft = minutesLeft.coerceAtLeast(1),
@@ -255,7 +256,7 @@ class OverlayManager(private val context: Context) {
         currentPackage = app.packageName
         overlayGeneration++
         val view = context.createOverlayComposeView(onBackPressed = { goHome() }) {
-            MaterialTheme {
+            KatonTheme {
                 BlockScreen(
                     app = app,
                     isHardBlock = false,
@@ -281,7 +282,7 @@ class OverlayManager(private val context: Context) {
         currentPackage = app.packageName
         overlayGeneration++
         val view = context.createOverlayComposeView(onBackPressed = { goHome() }) {
-            MaterialTheme {
+            KatonTheme {
                 BlockScreen(
                     app = app,
                     isHardBlock = true,
@@ -314,7 +315,7 @@ class OverlayManager(private val context: Context) {
         overlayGeneration++
         var finishedHandled = false
         val view = context.createOverlayComposeView(onBackPressed = { goHome() }) {
-            MaterialTheme {
+            KatonTheme {
                 CooldownBlockScreen(
                     app = app,
                     cooldownExpiresAtMillis = cooldownExpiresAtMillis,
@@ -346,7 +347,7 @@ class OverlayManager(private val context: Context) {
         currentPackage = app.packageName
         overlayGeneration++
         val view = context.createOverlayComposeView(onBackPressed = { goHome() }) {
-            MaterialTheme {
+            KatonTheme {
                 BlockWindowScreen(
                     appName = app.displayName, windowName = windowName, untilText = untilText,
                     progress = progress, breaksLeft = breaksLeft,
@@ -362,7 +363,7 @@ class OverlayManager(private val context: Context) {
         currentPackage = null
         overlayGeneration++
         val view = context.createOverlayComposeView(onBackPressed = { goHome() }) {
-            MaterialTheme {
+            KatonTheme {
                 TamperLockScreen(
                     onOpenSettings = {
                         if (!PermissionUtils.hasOverlayPermission(context)) {

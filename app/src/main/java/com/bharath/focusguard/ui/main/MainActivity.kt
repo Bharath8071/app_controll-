@@ -90,6 +90,14 @@ class MainActivity : ComponentActivity() {
                     val databaseId by viewModel.notionDatabaseId.collectAsState()
                     val controllerEnabled by viewModel.controllerEnabled.collectAsState()
                     val katonDarkTheme by viewModel.katonDarkTheme.collectAsState()
+                    LaunchedEffect(katonDarkTheme) {
+                        com.bharath.focusguard.ui.theme.KatonThemeState.darkTheme = katonDarkTheme
+                    }
+                    LaunchedEffect(controllerEnabled) {
+                        if (!controllerEnabled) {
+                            com.bharath.focusguard.ui.theme.KatonThemeState.damage = 1f
+                        }
+                    }
 
                     val installedApps by produceState<List<ApplicationInfo>>(initialValue = emptyList()) {
                         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -250,101 +258,25 @@ fun MainScreen(
     val tabLabels = listOf("Home", "Stats", "Settings")
     val tabEmojis = listOf("🏠", "📊", "⚙️")
 
+    val katonColors = com.bharath.focusguard.ui.theme.LocalKatonColors.current
+
     Scaffold(
-        contentWindowInsets = if (currentTab == 0) WindowInsets(0, 0, 0, 0) else ScaffoldDefaults.contentWindowInsets,
-        containerColor = if (currentTab == 0) {
-            if (darkTheme) Color(0xFF060606) else Color(0xFFEFEEF3)
-        } else {
-            FgColor.BgDot
-        },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        containerColor = katonColors.bgStart,
         bottomBar = {
-            if (currentTab == 0) {
-                KatonBottomTabBar(
-                    darkTheme = darkTheme,
-                    currentTab = currentTab,
-                    onTab = onTab,
-                )
-            } else {
-                // Hand-drawn sketch tab bar for Stats & Settings
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(FgColor.Paper)
-                        .navigationBarsPadding()
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .sketchBorder(color = FgColor.Line, strokeWidth = 1.5.dp, cornerRadius = 0.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    tabLabels.forEachIndexed { i, label ->
-                        val selected = currentTab == i
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(4.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (selected) tabColors[i] else Color.Transparent)
-                                .clickable { onTab(i) }
-                                .then(
-                                    if (selected) Modifier.sketchBorder(
-                                        color = FgColor.Ink, strokeWidth = 1.8.dp, cornerRadius = 12.dp
-                                    ) else Modifier
-                                )
-                                .padding(vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(tabEmojis[i], fontSize = 18.sp)
-                                Text(
-                                    label,
-                                    color = FgColor.Ink,
-                                    fontSize = 11.sp,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal
-                                )
-                            }
-                        }
-                    }
-                }
-            }
+            KatonBottomTabBar(
+                darkTheme = darkTheme,
+                currentTab = currentTab,
+                onTab = onTab,
+            )
         },
         topBar = {
             if (currentTab != 0) {
-                TopAppBar(
-                    title = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("🛡️", fontSize = 22.sp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "FocusGuard",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 20.sp,
-                                color = FgColor.Ink
-                            )
-                        }
-                    },
-                    actions = {
-                        // Shield status pill — sketch style
-                        val pillBg = if (controllerEnabled) FgColor.GreenSoft else FgColor.YellowPad
-                        val pillText = if (controllerEnabled) "Active" else "Paused"
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 16.dp)
-                                .clip(RoundedCornerShape(50))
-                                .background(pillBg)
-                                .sketchBorder(
-                                    color = if (controllerEnabled) FgColor.Green else FgColor.Red,
-                                    strokeWidth = 1.5.dp, cornerRadius = 50.dp
-                                )
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        ) {
-                            Text(
-                                pillText,
-                                color = if (controllerEnabled) FgColor.TideInk else FgColor.Red,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = FgColor.Paper)
+                com.bharath.focusguard.ui.main.KatonTopBar(
+                    colors = katonColors,
+                    darkTheme = darkTheme,
+                    subtitle = if (currentTab == 1) "analytics" else "configuration",
+                    onToggleTheme = onToggleTheme,
                 )
             }
         }

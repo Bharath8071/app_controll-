@@ -3,7 +3,10 @@
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import com.bharath.focusguard.ui.theme.FgColor
+import com.bharath.focusguard.ui.theme.KatonTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -19,9 +22,16 @@ class BlockNowActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            KatonTheme {
                 var custom by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("45") }
-                Column(Modifier.padding(24.dp)) {
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .background(FgColor.BgDot)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(24.dp)
+                ) {
                     Text("Start a focus block", style = MaterialTheme.typography.headlineSmall)
                     Spacer(Modifier.height(12.dp))
                     listOf(30, 60, 120).forEach { m ->

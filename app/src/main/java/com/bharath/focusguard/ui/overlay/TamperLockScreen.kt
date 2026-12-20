@@ -13,6 +13,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bharath.focusguard.ui.theme.FgColor
+import com.bharath.focusguard.ui.theme.KatonThemeState
 
 @Composable
 fun TamperLockScreen(onOpenSettings: () -> Unit) {
@@ -22,7 +24,7 @@ fun TamperLockScreen(onOpenSettings: () -> Unit) {
                 .size(56.dp)
                 .background(
                     brush = Brush.radialGradient(
-                        listOf(Color(0xFFF59E0B).copy(alpha = 0.3f), Color(0xFFF59E0B).copy(alpha = 0.05f))
+                        listOf(FgColor.Yellow.copy(alpha = 0.35f), FgColor.Yellow.copy(alpha = 0.05f))
                     ),
                     shape = CircleShape
                 ),
@@ -35,7 +37,7 @@ fun TamperLockScreen(onOpenSettings: () -> Unit) {
 
         Text(
             text = "Protection Paused",
-            color = Color.White,
+            color = FgColor.Ink,
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold
         )
@@ -44,7 +46,7 @@ fun TamperLockScreen(onOpenSettings: () -> Unit) {
 
         Text(
             text = "Accessibility or overlay permission was turned off. Re-enable both so your focus shields remain active.",
-            color = Color(0xFF94A3B8),
+            color = FgColor.Slate,
             style = MaterialTheme.typography.bodyMedium
         )
 
@@ -55,10 +57,10 @@ fun TamperLockScreen(onOpenSettings: () -> Unit) {
             modifier = Modifier
                 .fillMaxWidth()
                 .height(48.dp),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(8.dp),
             colors = ButtonDefaults.buttonColors(
-                containerColor = Color(0xFF6366F1),
-                contentColor = Color.White
+                containerColor = FgColor.Lock,
+                contentColor = KatonThemeState.colors.onOrange
             )
         ) {
             Text("Open Settings & Restore Shield", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)

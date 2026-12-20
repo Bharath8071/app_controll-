@@ -1,138 +1,129 @@
 package com.bharath.focusguard.ui.theme
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.*
-import kotlin.math.*
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 // ══════════════════════════════════════════════════════════════════
-//  SKETCH MODIFIER — wobbly hand-drawn border drawn directly on canvas
+//  VERDIQT MOLDED COMPONENTS (replaces legacy sketch components)
 // ══════════════════════════════════════════════════════════════════
 
-/**
- * Draws a hand-drawn sketchy rectangular border around the composable.
- * Uses two staggered rounded-rect strokes with sine-wave perturbation to
- * simulate a pencil outline — same technique as the HTML SVG wobble filter.
- */
+/** Clean molded rounded border matching Verdiqt Light/Dark styling. */
 fun Modifier.sketchBorder(
     color: Color = FgColor.Ink,
-    strokeWidth: Dp = 2.dp,
-    cornerRadius: Dp = 18.dp,
+    strokeWidth: Dp = 1.5.dp,
+    cornerRadius: Dp = KatonRadius.Card,
     alpha: Float = 1f,
 ): Modifier = drawBehind {
     val sw = strokeWidth.toPx()
-    val cr = cornerRadius.toPx()
-    // Pass 1: main outline (slightly inset)
-    drawSketchRect(color.copy(alpha = alpha), sw, cr, inset = sw / 2f)
-    // Pass 2: lighter double-stroke offset for hand-drawn depth
-    drawSketchRect(color.copy(alpha = alpha * 0.55f), sw * 0.65f, cr - 2f, inset = sw * 1.5f)
-}
-
-private fun DrawScope.drawSketchRect(
-    color: Color,
-    strokeWidth: Float,
-    cornerRadius: Float,
-    inset: Float,
-) {
-    val cr = cornerRadius.coerceAtLeast(1f)
+    val cr = cornerRadius.toPx().coerceAtLeast(0f)
     drawRoundRect(
-        color = color,
-        topLeft = Offset(inset, inset),
-        size = Size(size.width - inset * 2, size.height - inset * 2),
+        color = color.copy(alpha = alpha),
+        topLeft = Offset(sw / 2f, sw / 2f),
+        size = Size((size.width - sw).coerceAtLeast(0f), (size.height - sw).coerceAtLeast(0f)),
         cornerRadius = CornerRadius(cr, cr),
-        style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        style = Stroke(width = sw),
     )
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  DOT-GRID BACKGROUND (body canvas background)
-// ══════════════════════════════════════════════════════════════════
-
+/** Verdiqt studio dotted background reacting live to Light/Dark & mascot damage. */
 fun Modifier.dotGridBackground(
-    dotColor: Color = FgColor.Ink.copy(alpha = 0.18f),
-    spacing: Dp = 18.dp,
-    radius: Dp = 1.1.dp,
+    dotColor: Color = Color.Unspecified,
+    spacing: Dp = 14.dp,
+    radius: Dp = 1.dp,
 ): Modifier = drawBehind {
+    val c = KatonThemeState.colors
+    val resolvedDot = if (dotColor != Color.Unspecified) dotColor else c.dotColor
     val sp = spacing.toPx()
-    val r  = radius.toPx()
-    val cols = (size.width / sp).toInt() + 2
-    val rows = (size.height / sp).toInt() + 2
+    val r = radius.toPx()
+    val cols = (size.width / sp).toInt() + 1
+    val rows = (size.height / sp).toInt() + 1
     for (row in 0..rows) {
         for (col in 0..cols) {
-            drawCircle(dotColor, r, Offset(col * sp, row * sp))
+            drawCircle(resolvedDot, r, Offset(col * sp, row * sp))
         }
     }
 }
-
-// ══════════════════════════════════════════════════════════════════
-//  DIAGONAL HATCH FILL (for buttons, thermometer, etc.)
-// ══════════════════════════════════════════════════════════════════
 
 fun DrawScope.drawHatch(
     color1: Color,
     color2: Color = color1.copy(alpha = 0.75f),
     stripeWidth: Float = 8f,
 ) {
-    // Fill background with color1
     drawRect(color1)
-    // Draw diagonal stripes in color2
-    val diag = size.width + size.height
     var x = -size.height
     while (x < size.width) {
-        drawLine(
-            color2,
-            Offset(x, 0f),
-            Offset(x + size.height, size.height),
-            strokeWidth = stripeWidth * 0.5f,
-        )
+        drawLine(color2, Offset(x, 0f), Offset(x + size.height, size.height), strokeWidth = stripeWidth * 0.4f)
         x += stripeWidth
     }
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  SKETCH CARD — paper card with sketchBorder + optional rotation
-// ══════════════════════════════════════════════════════════════════
-
+/** Molded Verdiqt card (zero rotation; crisp border + hard offset shadow in Light mode). */
 @Composable
 fun SketchCard(
     modifier: Modifier = Modifier,
     bgColor: Color = FgColor.Paper,
-    borderColor: Color = FgColor.Ink,
-    cornerRadius: Dp = 18.dp,
+    borderColor: Color = FgColor.Line,
+    cornerRadius: Dp = KatonRadius.Card,
     rotateDeg: Float = 0f,
-    elevation: Dp = 4.dp,
+    elevation: Dp = 3.dp,
     contentPadding: PaddingValues = PaddingValues(0.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val density = LocalDensity.current
+    val c = KatonThemeState.colors
     Box(
-        modifier = modifier
-            .rotate(rotateDeg)
-            .background(bgColor, RoundedCornerShape(cornerRadius))
-            .sketchBorder(borderColor, cornerRadius = cornerRadius)
-            .shadow(elevation, RoundedCornerShape(cornerRadius), ambientColor = FgColor.Ink.copy(0.08f))
+        modifier = modifier.verdiqtBox(
+            colors = c,
+            background = bgColor,
+            borderColor = borderColor,
+            cornerRadius = cornerRadius,
+            shadowOffset = if (c.isDark) 0.dp else elevation,
+        )
     ) {
         Column(
             modifier = Modifier
@@ -143,112 +134,74 @@ fun SketchCard(
     }
 }
 
-// Shadow extension (simple box-shadow equivalent)
-private fun Modifier.shadow(elevation: Dp, shape: RoundedCornerShape, ambientColor: Color): Modifier =
-    this.drawBehind {
-        val e = elevation.toPx()
-        val cr = 18.dp.toPx() // fixed corner radius for shadow
-        drawRoundRect(
-            color = ambientColor,
-            topLeft = Offset(e * 0.6f, e),
-            size = size,
-            cornerRadius = CornerRadius(cr, cr),
-        )
-    }
-
-// ══════════════════════════════════════════════════════════════════
-//  WASHI TAPE decoration
-// ══════════════════════════════════════════════════════════════════
-
+/** Clean minimal accent strip replacing legacy washi tape. */
 @Composable
 fun WashiTape(
     modifier: Modifier = Modifier,
-    width: Dp = 80.dp,
-    height: Dp = 20.dp,
-    rotateDeg: Float = 1.5f,
-    color1: Color = FgColor.Peach,
-    color2: Color = FgColor.Pink,
+    width: Dp = 56.dp,
+    height: Dp = 6.dp,
+    rotateDeg: Float = 0f,
+    color1: Color = FgColor.Lock,
+    color2: Color = FgColor.Yellow,
 ) {
-    Canvas(
+    Box(
         modifier = modifier
             .width(width)
             .height(height)
-            .rotate(rotateDeg),
-    ) {
-        drawHatch(color1, color2, stripeWidth = 10f)
-        // dashed side borders
-        val dashLen = 6f
-        val gapLen  = 4f
-        drawLine(FgColor.Ink.copy(0.25f), Offset(0f, 0f), Offset(0f, size.height), strokeWidth = 1.5f,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashLen, gapLen)))
-        drawLine(FgColor.Ink.copy(0.25f), Offset(size.width, 0f), Offset(size.width, size.height), strokeWidth = 1.5f,
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashLen, gapLen)))
-    }
+            .clip(CircleShape)
+            .background(color1)
+            .border(1.dp, FgColor.Ink, CircleShape),
+    )
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  SKETCH BUTTON — hatched fill, hand-drawn border, bouncy press
-// ══════════════════════════════════════════════════════════════════
-
+/** Molded tactile Verdiqt button with dead-centered Tektur/Onest label. */
 @Composable
 fun SketchButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     text: String = "",
-    fillColor: Color = FgColor.Ink,
-    textColor: Color = FgColor.Paper,
+    fillColor: Color = FgColor.Lock,
+    textColor: Color = KatonThemeState.colors.onOrange,
     hatched: Boolean = false,
     hatchColor1: Color = fillColor,
     hatchColor2: Color = fillColor.copy(alpha = 0.72f),
-    cornerRadius: Dp = 12.dp,
+    cornerRadius: Dp = KatonRadius.Control,
     enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit = {
         Text(
-            text,
-            style = MaterialTheme.typography.titleMedium,
-            color = if (enabled) textColor else FgColor.Slate,
-            fontWeight = FontWeight.Bold,
+            text = text.uppercase(),
+            style = katonStyle(
+                family = KatonFonts.Display,
+                size = 13.sp,
+                color = if (enabled) textColor else FgColor.Slate,
+                letterSpacing = 0.5.sp,
+            ),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
         )
     },
 ) {
-    val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val c = KatonThemeState.colors
     val scale by animateFloatAsState(
-        targetValue = if (enabled) 1f else 0.96f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy),
-        label = "btnScale"
+        targetValue = if (enabled) 1f else 0.98f,
+        animationSpec = spring(dampingRatio = Spring.DampingRatioNoBouncy),
+        label = "btnScale",
     )
-
     Box(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(
-                color = if (!hatched) (if (enabled) fillColor else FgColor.Line) else Color.Transparent,
-                shape = RoundedCornerShape(cornerRadius),
+            .verdiqtBox(
+                colors = c,
+                background = if (enabled) fillColor else c.trackEmpty,
+                borderColor = if (enabled) (if (c.isDark) fillColor else Color(0xFF14131A)) else c.borderHairline,
+                cornerRadius = cornerRadius,
+                shadowOffset = if (enabled && !c.isDark) 2.dp else 0.dp,
             )
-            .drawBehind {
-                if (hatched && enabled) {
-                    val cr = cornerRadius.toPx()
-                    val path = Path().apply {
-                        addRoundRect(androidx.compose.ui.geometry.RoundRect(
-                            0f, 0f, size.width, size.height, cr, cr
-                        ))
-                    }
-                    clipPath(path) { drawHatch(hatchColor1, hatchColor2, stripeWidth = 10f) }
-                }
-            }
-            .sketchBorder(if (enabled) FgColor.Ink else FgColor.Line, cornerRadius = cornerRadius)
-            .pointerInput(enabled) {
-                detectTapGestures(onPress = {
-                    if (enabled) {
-                        tryAwaitRelease()
-                        onClick()
-                    }
-                })
-            },
+            .clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 11.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
             content = content,
@@ -256,140 +209,99 @@ fun SketchButton(
     }
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  SKETCH CHECKBOX — hand-drawn square with animated checkmark
-// ══════════════════════════════════════════════════════════════════
-
+/** Crisp molded checkbox with animated check path. */
 @Composable
 fun SketchCheckbox(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = 22.dp,
-    checkColor: Color = FgColor.Red,
+    checkColor: Color = FgColor.Paper,
     boxColor: Color = FgColor.Ink,
 ) {
+    val c = KatonThemeState.colors
     val progress by animateFloatAsState(
         targetValue = if (checked) 1f else 0f,
-        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
-        label = "checkProgress"
+        animationSpec = tween(200, easing = FastOutSlowInEasing),
+        label = "checkProgress",
     )
-
-    Canvas(
+    Box(
         modifier = modifier
             .size(size)
-            .pointerInput(Unit) { detectTapGestures { onCheckedChange(!checked) } },
+            .clip(RoundedCornerShape(6.dp))
+            .background(if (checked) c.orange else c.cardBg, RoundedCornerShape(6.dp))
+            .border(1.5.dp, if (checked) Color(0xFF14131A) else boxColor, RoundedCornerShape(6.dp))
+            .pointerInput(checked) { detectTapGestures { onCheckedChange(!checked) } },
+        contentAlignment = Alignment.Center,
     ) {
-        val s = this.size.width
-        val r = s * 0.18f
-        // Draw box
-        drawRoundRect(
-            color = FgColor.Paper,
-            cornerRadius = CornerRadius(r, r),
-            style = Stroke(width = s * 0.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        drawRoundRect(
-            color = boxColor,
-            cornerRadius = CornerRadius(r, r),
-            style = Stroke(width = s * 0.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        // Draw animated checkmark path: L-shape from bottom-left corner
         if (progress > 0f) {
-            val midX = s * 0.3f; val midY = s * 0.65f
-            val endX = s * 0.85f; val endY = s * 0.2f
-            val startX = s * 0.12f; val startY = s * 0.5f
-
-            val path = Path()
-            if (progress <= 0.5f) {
-                // First segment: start → mid
-                val t = progress * 2f
-                path.moveTo(startX, startY)
-                path.lineTo(lerp(startX, midX, t), lerp(startY, midY, t))
-            } else {
-                // Both segments
-                val t = (progress - 0.5f) * 2f
-                path.moveTo(startX, startY)
-                path.lineTo(midX, midY)
-                path.lineTo(lerp(midX, endX, t), lerp(midY, endY, t))
+            Canvas(modifier = Modifier.fillMaxSize().padding(4.dp)) {
+                val w = this.size.width
+                val h = this.size.height
+                val p = Path().apply {
+                    moveTo(w * 0.1f, h * 0.52f)
+                    lineTo(w * 0.4f, h * 0.84f)
+                    lineTo(w * 0.92f, h * 0.18f)
+                }
+                drawPath(
+                    p,
+                    if (c.isDark) Color(0xFF14131A) else checkColor,
+                    style = Stroke(width = 2.4.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
             }
-            drawPath(path, checkColor, style = Stroke(width = s * 0.13f, cap = StrokeCap.Round, join = StrokeJoin.Round))
         }
     }
 }
 
-private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
-
-// ══════════════════════════════════════════════════════════════════
-//  RING PROGRESS (donut chart for usage)
-// ══════════════════════════════════════════════════════════════════
-
 @Composable
 fun RingProgress(
-    progress: Float,          // 0f..1f
+    progress: Float,
     modifier: Modifier = Modifier,
     trackColor: Color = FgColor.Line,
-    fillColor: Color = FgColor.Red,
+    fillColor: Color = FgColor.Lock,
     strokeWidth: Dp = 10.dp,
     label: @Composable () -> Unit = {},
 ) {
     val animProg by animateFloatAsState(
         targetValue = progress.coerceIn(0f, 1f),
-        animationSpec = tween(700, easing = FastOutSlowInEasing),
-        label = "ringProg"
+        animationSpec = tween(600, easing = FastOutSlowInEasing),
+        label = "ringProg",
     )
-
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val sw = strokeWidth.toPx()
-            val diameter = minOf(size.width, size.height) - sw
-            val topLeft = Offset((size.width - diameter) / 2f, (size.height - diameter) / 2f)
-            val sz = Size(diameter, diameter)
-
-            // Track ring
-            drawArc(trackColor, startAngle = -90f, sweepAngle = 360f, useCenter = false,
-                topLeft = topLeft, size = sz,
-                style = Stroke(sw, cap = StrokeCap.Round))
-            // Fill arc
-            drawArc(fillColor, startAngle = -110f, sweepAngle = 360f * animProg, useCenter = false,
-                topLeft = topLeft, size = sz,
-                style = Stroke(sw * 1.4f, cap = StrokeCap.Round))
+            val d = minOf(size.width, size.height) - sw
+            val tl = Offset((size.width - d) / 2f, (size.height - d) / 2f)
+            val sz = Size(d, d)
+            drawArc(trackColor, -90f, 360f, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Butt))
+            drawArc(fillColor, -90f, 360f * animProg, false, tl, sz, style = Stroke(sw, cap = StrokeCap.Butt))
         }
         label()
     }
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  TALLY MARKS (5-strike tally)
-// ══════════════════════════════════════════════════════════════════
-
 @Composable
 fun TallyMarks(
-    count: Int,          // 0..max
+    count: Int,
     modifier: Modifier = Modifier,
     inkColor: Color = FgColor.Ink,
     slashColor: Color = FgColor.Red,
     groupSize: Int = 5,
 ) {
     val groups = count / groupSize
-    val rem    = count % groupSize
-
+    val rem = count % groupSize
     Canvas(modifier = modifier) {
-        val lineH   = size.height * 0.75f
-        val topY    = (size.height - lineH) / 2f
-        val botY    = topY + lineH
+        val lineH = size.height * 0.75f
+        val topY = (size.height - lineH) / 2f
+        val botY = topY + lineH
         val spacing = size.width / ((groups + 1).coerceAtLeast(1) * groupSize.toFloat())
-        val slashW  = spacing * 0.75f
-        val lineW   = size.width * 0.045f
-
+        val lineW = size.width * 0.045f
         var x = spacing * 0.6f
         repeat(groups) {
-            // 4 vertical lines
             repeat(4) { i ->
                 drawLine(inkColor, Offset(x + i * spacing, topY), Offset(x + i * spacing, botY), strokeWidth = lineW, cap = StrokeCap.Round)
             }
-            // diagonal slash through the 4
-            drawLine(slashColor, Offset(x - spacing * 0.3f, botY + size.height * 0.05f),
-                Offset(x + 4 * spacing, topY - size.height * 0.05f), strokeWidth = lineW * 1.1f, cap = StrokeCap.Round)
+            drawLine(slashColor, Offset(x - spacing * 0.3f, botY + size.height * 0.05f), Offset(x + 4 * spacing, topY - size.height * 0.05f), strokeWidth = lineW * 1.1f, cap = StrokeCap.Round)
             x += 5 * spacing
         }
         repeat(rem) { i ->
@@ -398,57 +310,68 @@ fun TallyMarks(
     }
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  META LABEL (small all-caps category label)
-// ══════════════════════════════════════════════════════════════════
-
 @Composable
 fun MetaLabel(text: String, modifier: Modifier = Modifier, color: Color = FgColor.Slate) {
     Text(
-        text.uppercase(),
+        text = text.uppercase(),
         modifier = modifier,
-        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-        color = color,
+        style = katonStyle(KatonFonts.Ui, 10.sp, color, FontWeight.Black, letterSpacing = 0.8.sp),
     )
 }
-
-// ══════════════════════════════════════════════════════════════════
-//  TIDE LINE (progress bar)
-// ══════════════════════════════════════════════════════════════════
 
 @Composable
 fun TideLine(
     progress: Float,
     modifier: Modifier = Modifier,
-    color: Color = FgColor.Ink,
-    trackColor: Color = FgColor.Line,
-    height: Dp = 6.dp,
+    color: Color = FgColor.Green,
+    trackColor: Color = KatonThemeState.colors.trackEmpty,
+    height: Dp = 7.dp,
 ) {
-    val animProg by animateFloatAsState(progress.coerceIn(0f, 1f),
-        tween(600, easing = FastOutSlowInEasing), label = "tide")
-    Canvas(modifier = modifier.fillMaxWidth().height(height)) {
-        // Track
-        drawRoundRect(trackColor, cornerRadius = CornerRadius(size.height / 2))
-        // Fill
+    val animProg by animateFloatAsState(
+        targetValue = progress.coerceIn(0f, 1f),
+        animationSpec = tween(500, easing = FastOutSlowInEasing),
+        label = "tide",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(CircleShape)
+            .background(trackColor)
+            .border(0.8.dp, KatonThemeState.colors.borderHairline, CircleShape),
+    ) {
         if (animProg > 0f) {
-            drawRoundRect(color, size = Size(size.width * animProg, size.height),
-                cornerRadius = CornerRadius(size.height / 2))
+            Box(
+                modifier = Modifier
+                    .height(height)
+                    .fillMaxWidth(animProg)
+                    .clip(CircleShape)
+                    .background(color),
+            )
         }
     }
 }
 
-// ══════════════════════════════════════════════════════════════════
-//  PILL TAG (small coloured label chip)
-// ══════════════════════════════════════════════════════════════════
-
 @Composable
-fun PillTag(text: String, bgColor: Color = FgColor.Yellow, textColor: Color = FgColor.Ink, modifier: Modifier = Modifier) {
+fun PillTag(
+    text: String,
+    bgColor: Color = FgColor.Yellow,
+    textColor: Color = Color(0xFF14131A),
+    modifier: Modifier = Modifier,
+) {
     Box(
         modifier = modifier
-            .background(bgColor, RoundedCornerShape(50))
-            .sketchBorder(FgColor.Ink.copy(0.4f), strokeWidth = 1.dp, cornerRadius = 50.dp)
-            .padding(horizontal = 10.dp, vertical = 3.dp),
+            .clip(RoundedCornerShape(6.dp))
+            .background(bgColor, RoundedCornerShape(6.dp))
+            .border(1.dp, Color(0xFF14131A), RoundedCornerShape(6.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(text, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold), color = textColor)
+        Text(
+            text = text,
+            style = katonStyle(KatonFonts.Display, 10.sp, textColor),
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
     }
 }

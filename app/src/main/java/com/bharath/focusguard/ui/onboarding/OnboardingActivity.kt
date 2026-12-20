@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -74,7 +75,14 @@ fun OnboardingFlow(onDone: () -> Unit) {
     val notifLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { advance() }
 
-    Column(Modifier.fillMaxSize().padding(20.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(FgColor.BgDot)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(20.dp)
+    ) {
         LinearProgressIndicator(progress = { (step + 1) / 9f }, modifier = Modifier.fillMaxWidth(),
             color = FgColor.Tide, trackColor = FgColor.Line)
         Spacer(Modifier.height(16.dp))
@@ -142,7 +150,7 @@ private fun OnboardPage(text: String, action: String, onNext: () -> Unit, showBa
     Text(text, style = MaterialTheme.typography.headlineSmall, color = FgColor.Ink)
     Spacer(Modifier.height(24.dp))
     Button(onClick = onNext, modifier = Modifier.fillMaxWidth().height(52.dp),
-        shape = RoundedCornerShape(50), colors = ButtonDefaults.buttonColors(containerColor = FgColor.Ink)) {
+        shape = RoundedCornerShape(8.dp), colors = ButtonDefaults.buttonColors(containerColor = FgColor.Lock, contentColor = com.bharath.focusguard.ui.theme.KatonThemeState.colors.onOrange)) {
         Text(action)
     }
     if (skippable) TextButton(onClick = onSkip, modifier = Modifier.fillMaxWidth()) { Text("Skip for now") }

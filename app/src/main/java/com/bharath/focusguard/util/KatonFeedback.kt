@@ -18,51 +18,64 @@ import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Somber tactile & synthesized-PCM audio feedback for the guilt-driven mascot mechanic.
- * Zero external audio assets needed; respects silent/vibrate ringer mode automatically.
+ * Somber tactile & synthesized-PCM audio feedback expressing pain when hurting the mascot
+ * and gentle comfort when petting it back to life. Zero external audio assets needed.
  */
 object KatonFeedback {
     private val audioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private const val SAMPLE_RATE = 22050
 
     /**
-     * stage 1 (100%..66%): dull soft thud + light vibration
-     * stage 2 (65%..33%):  lower heavy crack/whimper + stronger vibration
-     * stage 3 (32%..1%):   deep weak pulse + slow heavy vibration
+     * stage 1 (100%..66%): quiet dull thud + soft mournful downward sigh
+     * stage 2 (65%..33%):  heavier hurt bend + dual sob tone
+     * stage 3 (32%..1%):   deep trembling whimper + heavy slow heartbeat pulse
      */
     fun playHit(context: Context, stage: Int) {
         when (stage) {
             1 -> {
-                vibrateOneShot(context, durationMs = 28L, amplitude = 95)
-                playToneAsync(context, startHz = 148.0, endHz = 82.0, durationMs = 68, volume = 0.28)
+                vibrateOneShot(context, durationMs = 34L, amplitude = 105)
+                playPainCryAsync(context, startHz = 340.0, midHz = 265.0, endHz = 195.0, durationMs = 155, volume = 0.24)
             }
             2 -> {
-                vibrateOneShot(context, durationMs = 46L, amplitude = 160)
-                playToneAsync(context, startHz = 118.0, endHz = 62.0, durationMs = 95, volume = 0.34)
+                vibrateWaveform(context, longArrayOf(0L, 46L, 34L, 28L), intArrayOf(0, 165, 0, 95))
+                playPainCryAsync(context, startHz = 290.0, midHz = 205.0, endHz = 140.0, durationMs = 220, volume = 0.30)
             }
             else -> {
-                vibrateWaveform(context, longArrayOf(0L, 42L, 38L, 62L), intArrayOf(0, 190, 0, 120))
-                playToneAsync(context, startHz = 96.0, endHz = 48.0, durationMs = 125, volume = 0.38)
+                vibrateWaveform(context, longArrayOf(0L, 58L, 48L, 74L), intArrayOf(0, 200, 0, 130))
+                playPainCryAsync(context, startHz = 230.0, midHz = 150.0, endHz = 96.0, durationMs = 290, volume = 0.34)
             }
         }
     }
 
-    /** Somber power-down drop when the mascot hits 0 HP. */
-    fun playKo(context: Context) {
-        vibrateWaveform(context, longArrayOf(0L, 120L, 65L, 240L), intArrayOf(0, 210, 0, 110))
-        playToneAsync(context, startHz = 210.0, endHz = 52.0, durationMs = 420, volume = 0.40)
+    /** Soft reluctant resistance buzz when user taps too quickly during hit cooldown. */
+    fun playResist(context: Context) {
+        vibrateOneShot(context, durationMs = 16L, amplitude = 55)
     }
 
-    /** Gentle quiet exhale when the mascot recovers back to full HP after 3s idle. */
+    /** Somber descending power-down cry when the mascot hits 0 HP. */
+    fun playKo(context: Context) {
+        vibrateWaveform(context, longArrayOf(0L, 140L, 80L, 260L), intArrayOf(0, 215, 0, 105))
+        playPainCryAsync(context, startHz = 280.0, midHz = 145.0, endHz = 56.0, durationMs = 560, volume = 0.36)
+    }
+
+    /** Tiny warm comfort purr & feather-light pulse while gently petting the sleeping mascot. */
+    fun playPetPurr(context: Context, progress: Float) {
+        val p = progress.coerceIn(0f, 1f)
+        vibrateOneShot(context, durationMs = 18L, amplitude = (45 + (p * 40).toInt()).coerceIn(40, 95))
+        val base = 190.0 + p * 90.0
+        playToneAsync(context, startHz = base, endHz = base + 32.0, durationMs = 95, volume = 0.11)
+    }
+
+    /** Gentle quiet exhale when the mascot auto-heals after 3s idle. */
     fun playHealed(context: Context) {
         vibrateOneShot(context, durationMs = 22L, amplitude = 60)
-        playToneAsync(context, startHz = 260.0, endHz = 330.0, durationMs = 180, volume = 0.16)
+        playToneAsync(context, startHz = 250.0, endHz = 320.0, durationMs = 190, volume = 0.15)
     }
 
-    /** Subtle warm confirmation when reviving the mascot manually. */
+    /** Warm soft revival chime when gentle petting reaches 100%. */
     fun playRevive(context: Context) {
-        vibrateOneShot(context, durationMs = 30L, amplitude = 90)
-        playToneAsync(context, startHz = 280.0, endHz = 410.0, durationMs = 190, volume = 0.20)
+        vibrateWaveform(context, longArrayOf(0L, 26L, 40L, 38L), intArrayOf(0, 80, 0, 120))
+        playToneAsync(context, startHz = 280.0, endHz = 440.0, durationMs = 280, volume = 0.20)
     }
 
     private fun getVibrator(context: Context): Vibrator? = try {
@@ -99,9 +112,10 @@ object KatonFeedback {
         }
     }
 
-    private fun playToneAsync(
+    private fun playPainCryAsync(
         context: Context,
         startHz: Double,
+        midHz: Double,
         endHz: Double,
         durationMs: Int,
         volume: Double,
@@ -117,36 +131,25 @@ object KatonFeedback {
                 var phase = 0.0
                 for (i in 0 until sampleCount) {
                     val t = i.toDouble() / sampleCount
-                    val freq = startHz + (endHz - startHz) * t
-                    phase += (2.0 * PI * freq) / SAMPLE_RATE
-                    // Fast soft attack + exponential somber decay
-                    val attack = (i.toDouble() / (SAMPLE_RATE * 0.008)).coerceAtMost(1.0)
-                    val decay = exp(-3.4 * t)
-                    val wave = sin(phase) * 0.85 + sin(phase * 0.5) * 0.15
-                    val sample = (wave * attack * decay * volume * Short.MAX_VALUE).toInt()
+                    // Two-segment sad downward pitch bend + subtle trembling vibrato
+                    val rawFreq = if (t < 0.35) {
+                        val lt = t / 0.35
+                        startHz + (midHz - startHz) * lt
+                    } else {
+                        val lt = (t - 0.35) / 0.65
+                        midHz + (endHz - midHz) * lt
+                    }
+                    val tremolo = 1.0 + 0.018 * sin(2.0 * PI * 14.0 * t)
+                    phase += (2.0 * PI * rawFreq * tremolo) / SAMPLE_RATE
+                    val attack = (i.toDouble() / (SAMPLE_RATE * 0.012)).coerceAtMost(1.0)
+                    val decay = exp(-2.7 * t)
+                    // Blended soft voice harmonic + muted low body thud on first 45ms
+                    val thud = if (t < 0.18) sin(2.0 * PI * 85.0 * t) * exp(-18.0 * t) * 0.45 else 0.0
+                    val voice = (sin(phase) * 0.72 + sin(phase * 2.0) * 0.14 + sin(phase * 0.5) * 0.14)
+                    val sample = ((voice * 0.8 + thud) * attack * decay * volume * Short.MAX_VALUE).toInt()
                     pcm[i] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
                 }
-                val bufferBytes = pcm.size * 2
-                track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(SAMPLE_RATE)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(bufferBytes)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-                track.write(pcm, 0, pcm.size)
-                track.play()
-                Thread.sleep(durationMs.toLong() + 40L)
+                playPcmStatic(pcm, durationMs)
             } catch (_: Exception) {
             } finally {
                 try {
@@ -154,6 +157,69 @@ object KatonFeedback {
                     track?.release()
                 } catch (_: Exception) {
                 }
+            }
+        }
+    }
+
+    private fun playToneAsync(
+        context: Context,
+        startHz: Double,
+        endHz: Double,
+        durationMs: Int,
+        volume: Double,
+    ) {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        if (am.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
+
+        audioScope.launch {
+            try {
+                val sampleCount = (SAMPLE_RATE * durationMs) / 1000
+                val pcm = ShortArray(sampleCount)
+                var phase = 0.0
+                for (i in 0 until sampleCount) {
+                    val t = i.toDouble() / sampleCount
+                    val freq = startHz + (endHz - startHz) * t
+                    phase += (2.0 * PI * freq) / SAMPLE_RATE
+                    val attack = (i.toDouble() / (SAMPLE_RATE * 0.014)).coerceAtMost(1.0)
+                    val release = ((1.0 - t) * 3.5).coerceAtMost(1.0)
+                    val wave = sin(phase) * 0.85 + sin(phase * 0.5) * 0.15
+                    val sample = (wave * attack * release * volume * Short.MAX_VALUE).toInt()
+                    pcm[i] = sample.coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+                }
+                playPcmStatic(pcm, durationMs)
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    private fun playPcmStatic(pcm: ShortArray, durationMs: Int) {
+        var track: AudioTrack? = null
+        try {
+            track = AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setSampleRate(SAMPLE_RATE)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(pcm.size * 2)
+                .setTransferMode(AudioTrack.MODE_STATIC)
+                .build()
+            track.write(pcm, 0, pcm.size)
+            track.play()
+            Thread.sleep(durationMs.toLong() + 40L)
+        } finally {
+            try {
+                track?.stop()
+                track?.release()
+            } catch (_: Exception) {
             }
         }
     }

@@ -2,33 +2,36 @@ package com.bharath.focusguard.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-/** Sketchbook palette — matches the HTML reference hand-drawn bento UI. */
+/**
+ * Unified palette delegating live to [KatonThemeState] so every legacy screen
+ * (Onboarding, Permissions, Stats, Settings, Dialogs, GateActivity, Overlays)
+ * automatically matches Verdiqt Light/Dark AND reacts to mascot damage.
+ */
 object FgColor {
-    // Core paper tones
-    val BgDot   = Color(0xFFF3EDE0)   // dotted canvas background
-    val Paper   = Color(0xFFFBF8F1)   // card / surface
-    val Ink     = Color(0xFF25221E)   // primary text / borders
-    val Slate   = Color(0xFF7C756C)   // secondary / soft text
+    private val c: KatonColors get() = KatonThemeState.colors
 
-    // Accent colours matching the HTML
-    val Red     = Color(0xFFE65C4F)   // red pen
-    val Blue    = Color(0xFF3B7DD8)   // blue pen
-    val BlueSoft= Color(0xFFDCE9F9)   // blue-tinted surface
-    val Green   = Color(0xFF56B881)   // green pen
-    val GreenSoft=Color(0xFFBCE8CF)  // green-tinted surface
-    val Yellow  = Color(0xFFFFDE59)   // highlighter / sticky note
-    val YellowPad=Color(0xFFFFE156)   // todo sticky pad bg
-    val Peach   = Color(0xFFFBC7BC)   // washi-tape / peach card
-    val Pink    = Color(0xFFF9CBD6)   // pink accent
+    val BgDot: Color get() = c.bgStart
+    val Paper: Color get() = c.sheetBg
+    val Ink: Color get() = c.ink
+    val Slate: Color get() = c.muted
 
-    // Semantic aliases kept for backward compat with existing screens
-    val Mist        = BgDot
-    val Line        = Color(0xFFD6CEBD)  // subtle border line
-    val Tide        = Green
-    val TideInk     = Color(0xFF3A9163)
-    val TideField   = GreenSoft
-    val Lock        = Blue
-    val LockField   = BlueSoft
-    val Flag        = Red
-    val FlagField   = Color(0xFFFCE2DF)
+    val Red: Color get() = c.error
+    val Blue: Color get() = c.blue
+    val BlueSoft: Color get() = c.blueSoft
+    val Green: Color get() = c.green
+    val GreenSoft: Color get() = c.greenSoft
+    val Yellow: Color get() = c.amber
+    val YellowPad: Color get() = c.amberSoft
+    val Peach: Color get() = c.ribbonColor
+    val Pink: Color get() = c.pink
+
+    val Mist: Color get() = c.bgEnd
+    val Line: Color get() = c.border
+    val Tide: Color get() = c.green
+    val TideInk: Color get() = c.tealInk
+    val TideField: Color get() = c.greenSoft
+    val Lock: Color get() = c.orange
+    val LockField: Color get() = c.blueSoft
+    val Flag: Color get() = c.error
+    val FlagField: Color get() = c.errorSoft
 }
