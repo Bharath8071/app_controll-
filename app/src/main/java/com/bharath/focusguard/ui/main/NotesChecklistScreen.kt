@@ -1,6 +1,7 @@
 package com.bharath.focusguard.ui.main
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,9 +29,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -45,8 +44,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -367,10 +371,8 @@ private fun LocalChecklistRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 // Drag handle for vertical swapping (High -> Low priority)
-                Icon(
-                    imageVector = Icons.Rounded.DragIndicator,
-                    contentDescription = "Reorder",
-                    tint = colors.subtle,
+                DragHandleIcon(
+                    color = colors.subtle,
                     modifier = Modifier
                         .size(18.dp)
                         .pointerInput(index, total) {
@@ -415,10 +417,8 @@ private fun LocalChecklistRow(
                         .clickable { onToggle() },
                 )
 
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = "Nested sub-tasks",
-                    tint = if (isExpanded) colors.orange else colors.muted,
+                ChevronIcon(
+                    color = if (isExpanded) colors.orange else colors.muted,
                     modifier = Modifier
                         .size(20.dp)
                         .rotate(chevronRot)
@@ -543,10 +543,8 @@ private fun NotionChecklistRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(
-            imageVector = Icons.Rounded.DragIndicator,
-            contentDescription = "Reorder",
-            tint = colors.subtle,
+        DragHandleIcon(
+            color = colors.subtle,
             modifier = Modifier
                 .size(18.dp)
                 .pointerInput(index, total) {
@@ -656,6 +654,36 @@ private fun SwipeToRemoveBox(
         ) {
             content()
         }
+    }
+}
+
+@Composable
+private fun DragHandleIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val r = size.minDimension * 0.09f
+        val x1 = size.width * 0.34f
+        val x2 = size.width * 0.66f
+        val ys = listOf(0.24f, 0.50f, 0.76f)
+        ys.forEach { yf ->
+            drawCircle(color = color, radius = r, center = Offset(x1, size.height * yf))
+            drawCircle(color = color, radius = r, center = Offset(x2, size.height * yf))
+        }
+    }
+}
+
+@Composable
+private fun ChevronIcon(color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val path = Path().apply {
+            moveTo(size.width * 0.38f, size.height * 0.25f)
+            lineTo(size.width * 0.66f, size.height * 0.50f)
+            lineTo(size.width * 0.38f, size.height * 0.75f)
+        }
+        drawPath(
+            path = path,
+            color = color,
+            style = Stroke(width = size.minDimension * 0.12f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+        )
     }
 }
 

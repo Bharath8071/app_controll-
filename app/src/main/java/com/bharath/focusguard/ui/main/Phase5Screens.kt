@@ -472,7 +472,7 @@ fun AnalyticsScreen(
             }
         }
 
-        trailingContent?.invoke()
+        trailingContent?.invoke(this)
 
         item { Spacer(Modifier.height(16.dp)) }
     }
