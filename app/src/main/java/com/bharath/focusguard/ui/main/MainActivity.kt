@@ -176,6 +176,8 @@ class MainActivity : ComponentActivity() {
                         onSyncNotionTasks = viewModel::syncNotionTasks,
                         onToggleNotionTask = viewModel::toggleNotionTask,
                         onSwapNotionTask = viewModel::swapNotionTask,
+                        defaultDailyBudgetMinutes = viewModel.defaultDailyBudgetMinutes.collectAsState().value,
+                        onSetDefaultDailyBudgetMinutes = viewModel::setDefaultDailyBudgetMinutes,
                     )
                     if (showEditor) {
                         WindowEditorDialog(
@@ -277,9 +279,12 @@ fun MainScreen(
     onSyncNotionTasks: () -> Unit = {},
     onToggleNotionTask: (com.bharath.focusguard.data.local.entities.NotionTask) -> Unit = {},
     onSwapNotionTask: (Int, Int) -> Unit = { _, _ -> },
+    defaultDailyBudgetMinutes: Int = 30,
+    onSetDefaultDailyBudgetMinutes: (Int) -> Unit = {},
 ) {
     var showPicker by remember { mutableStateOf(false) }
     var showNotion by remember { mutableStateOf(false) }
+    var showDefaultBudget by remember { mutableStateOf(false) }
     var editingApp by remember { mutableStateOf<MonitoredApp?>(null) }
 
     // Real package names are ugly (com.instagram.android would show as
@@ -308,7 +313,12 @@ fun MainScreen(
                 colors = katonColors,
                 darkTheme = darkTheme,
                 notionConnected = notionToken.isNotBlank(),
+                defaultDailyBudgetMinutes = defaultDailyBudgetMinutes,
                 onToggleTheme = onToggleTheme,
+                onOpenDefaultBudget = {
+                    scope.launch { drawerState.close() }
+                    showDefaultBudget = true
+                },
                 onOpenPermissions = {
                     scope.launch { drawerState.close() }
                     onOpenPermissions()
@@ -449,11 +459,24 @@ fun MainScreen(
             installedApps = installedApps,
             packageManager = packageManager,
             alreadyMonitored = apps.map { it.app.packageName }.toSet(),
+            defaultBudgetMinutes = defaultDailyBudgetMinutes,
             onDismiss = { showPicker = false },
             onPick = { info, budget ->
                 onAddApp(info, budget)
                 showPicker = false
             }
+        )
+    }
+
+    if (showDefaultBudget) {
+        DefaultMaxTimeDialog(
+            initialMinutes = defaultDailyBudgetMinutes,
+            colors = katonColors,
+            onDismiss = { showDefaultBudget = false },
+            onSave = { mins ->
+                onSetDefaultDailyBudgetMinutes(mins)
+                showDefaultBudget = false
+            },
         )
     }
 
@@ -686,6 +709,7 @@ private fun AppPickerDialog(
     installedApps: List<ApplicationInfo>,
     packageManager: PackageManager,
     alreadyMonitored: Set<String>,
+    defaultBudgetMinutes: Int = 30,
     onDismiss: () -> Unit,
     onPick: (ApplicationInfo, Int) -> Unit
 ) {
@@ -733,7 +757,7 @@ private fun AppPickerDialog(
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(FgColor.BgDot)
                                 .sketchBorder(FgColor.Line, strokeWidth = 1.5.dp, cornerRadius = 10.dp)
-                                .clickable { onPick(info, 60) }
+                                .clickable { onPick(info, defaultBudgetMinutes) }
                         ) {
                             Row(
                                 modifier = Modifier.padding(10.dp),
@@ -864,11 +888,125 @@ private fun NotionSettingsDialog(
 }
 
 @Composable
+private fun DefaultMaxTimeDialog(
+    initialMinutes: Int,
+    colors: KatonColors,
+    onDismiss: () -> Unit,
+    onSave: (Int) -> Unit,
+) {
+    var text by remember { mutableStateOf(initialMinutes.toString()) }
+    val presets = listOf(15, 30, 45, 60, 90, 120)
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.cardBg,
+        title = {
+            Text(
+                "DEFAULT MAX TIME",
+                style = katonStyle(KatonFonts.Display, 16.sp, colors.ink),
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Sets max usable time/day for all apps now and resets Home edits back to this value at midnight.",
+                    style = katonStyle(KatonFonts.Ui, 12.sp, colors.muted),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    presets.take(3).forEach { mins ->
+                        val selected = text.toIntOrNull() == mins
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verdiqtBox(
+                                    colors = colors,
+                                    background = if (selected) colors.orange else colors.cardNestedBg,
+                                    cornerRadius = KatonRadius.Control,
+                                    shadowOffset = 0.dp,
+                                )
+                                .clickable { text = mins.toString() }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${mins}m",
+                                style = katonStyle(
+                                    KatonFonts.Display,
+                                    12.sp,
+                                    if (selected) colors.onOrange else colors.ink,
+                                ),
+                            )
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    presets.drop(3).forEach { mins ->
+                        val selected = text.toIntOrNull() == mins
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .verdiqtBox(
+                                    colors = colors,
+                                    background = if (selected) colors.orange else colors.cardNestedBg,
+                                    cornerRadius = KatonRadius.Control,
+                                    shadowOffset = 0.dp,
+                                )
+                                .clickable { text = mins.toString() }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "${mins}m",
+                                style = katonStyle(
+                                    KatonFonts.Display,
+                                    12.sp,
+                                    if (selected) colors.onOrange else colors.ink,
+                                ),
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) text = it },
+                    label = { Text("Custom minutes / day") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val mins = (text.toIntOrNull() ?: initialMinutes).coerceIn(1, 1440)
+                onSave(mins)
+            }) {
+                Text("Apply to All", color = colors.orange, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = colors.muted)
+            }
+        },
+    )
+}
+
+@Composable
 private fun KatonSettingsDrawerContent(
     colors: KatonColors,
     darkTheme: Boolean,
     notionConnected: Boolean,
+    defaultDailyBudgetMinutes: Int,
     onToggleTheme: () -> Unit,
+    onOpenDefaultBudget: () -> Unit,
     onOpenPermissions: () -> Unit,
     onOpenNotion: () -> Unit,
     onClose: () -> Unit,
@@ -972,6 +1110,53 @@ private fun KatonSettingsDrawerContent(
                                 if (darkTheme) colors.amber else Color(0xFF14131A),
                                 letterSpacing = 0.6.sp,
                             ),
+                        )
+                    }
+                }
+            }
+
+            // Default Max Daily Time
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verdiqtBox(
+                        colors = colors,
+                        background = colors.cardBg,
+                        cornerRadius = KatonRadius.Card,
+                        shadowOffset = if (colors.isDark) 0.dp else 2.dp,
+                    )
+                    .clickable { onOpenDefaultBudget() }
+                    .padding(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "DEFAULT MAX TIME",
+                            style = katonStyle(KatonFonts.Display, 10.sp, colors.muted, letterSpacing = 0.6.sp),
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "${defaultDailyBudgetMinutes}m / day (resets at midnight)",
+                            style = katonStyle(KatonFonts.Ui, 14.sp, colors.ink, FontWeight.Bold),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .verdiqtBox(
+                                colors = colors,
+                                background = colors.cardNestedBg,
+                                cornerRadius = KatonRadius.Control,
+                                shadowOffset = 0.dp,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = "${defaultDailyBudgetMinutes}M",
+                            style = katonStyle(KatonFonts.Display, 10.sp, colors.orange, letterSpacing = 0.6.sp),
                         )
                     }
                 }

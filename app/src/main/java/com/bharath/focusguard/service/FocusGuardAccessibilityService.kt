@@ -293,6 +293,16 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                             }
                         }
                     }
+
+                    val todayKey = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+                    val lastReset = prefs.getLastBudgetResetDate()
+                    if (lastReset.isEmpty()) {
+                        prefs.setLastBudgetResetDate(todayKey)
+                    } else if (lastReset != todayKey) {
+                        val defaultMins = prefs.getDefaultDailyBudgetMinutes()
+                        db.monitoredAppDao().resetAllBudgets(defaultMins)
+                        prefs.setLastBudgetResetDate(todayKey)
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (e: Exception) {

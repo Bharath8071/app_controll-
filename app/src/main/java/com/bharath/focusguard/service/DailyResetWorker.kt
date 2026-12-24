@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.bharath.focusguard.data.local.AppDatabase
+import com.bharath.focusguard.data.prefs.UserPreferences
 import com.bharath.focusguard.util.PermissionUtils
 import java.text.SimpleDateFormat
 import java.util.*
@@ -20,6 +21,13 @@ class DailyResetWorker(context: Context, params: WorkerParameters) : CoroutineWo
         val db = AppDatabase.getInstance(applicationContext)
         val today = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date()) // BUG-022 fix: Locale.US
         db.dailyUsageDao().clearOldDays(today)
+        val prefs = UserPreferences(applicationContext)
+        val lastReset = prefs.getLastBudgetResetDate()
+        if (lastReset != today) {
+            val defaultMins = prefs.getDefaultDailyBudgetMinutes()
+            db.monitoredAppDao().resetAllBudgets(defaultMins)
+            prefs.setLastBudgetResetDate(today)
+        }
         com.bharath.focusguard.widget.FocusGuardWidgetProvider.refreshAll(applicationContext)
         return Result.success()
     }

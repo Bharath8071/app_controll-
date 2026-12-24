@@ -86,6 +86,25 @@ class UserPreferences(private val context: Context) {
         context.dataStore.edit { prefs -> prefs[LOCAL_CHECKLIST_JSON] = json }
     }
 
+    /** Global default max daily usable time (minutes) per app; defaults to 30m. */
+    val defaultDailyBudgetMinutes: Flow<Int> =
+        context.dataStore.data.map { it[DEFAULT_DAILY_BUDGET_MINUTES] ?: 30 }
+
+    suspend fun getDefaultDailyBudgetMinutes(): Int =
+        context.dataStore.data.first()[DEFAULT_DAILY_BUDGET_MINUTES] ?: 30
+
+    suspend fun setDefaultDailyBudgetMinutes(minutes: Int) {
+        context.dataStore.edit { prefs -> prefs[DEFAULT_DAILY_BUDGET_MINUTES] = minutes.coerceIn(1, 1440) }
+    }
+
+    /** Tracks the last yyyy-MM-dd date on which per-app budgets were reset to default. */
+    suspend fun getLastBudgetResetDate(): String =
+        context.dataStore.data.first()[LAST_BUDGET_RESET_DATE] ?: ""
+
+    suspend fun setLastBudgetResetDate(date: String) {
+        context.dataStore.edit { prefs -> prefs[LAST_BUDGET_RESET_DATE] = date }
+    }
+
     companion object {
         private val TOKEN = stringPreferencesKey("notion_token")
         private val DATABASE_ID = stringPreferencesKey("notion_database_id")
@@ -95,5 +114,7 @@ class UserPreferences(private val context: Context) {
         private val KATON_DARK_THEME = booleanPreferencesKey("katon_dark_theme")
         private val CHECKLIST_SOURCE = stringPreferencesKey("checklist_source")
         private val LOCAL_CHECKLIST_JSON = stringPreferencesKey("local_checklist_json")
+        private val DEFAULT_DAILY_BUDGET_MINUTES = intPreferencesKey("default_daily_budget_minutes")
+        private val LAST_BUDGET_RESET_DATE = stringPreferencesKey("last_budget_reset_date")
     }
 }

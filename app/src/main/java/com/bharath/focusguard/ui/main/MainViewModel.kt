@@ -82,6 +82,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { prefs.setKatonDarkTheme(dark) }
     }
 
+    val defaultDailyBudgetMinutes: StateFlow<Int> =
+        prefs.defaultDailyBudgetMinutes.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 30)
+
+    fun setDefaultDailyBudgetMinutes(minutes: Int) {
+        val clean = minutes.coerceIn(1, 1440)
+        viewModelScope.launch {
+            prefs.setDefaultDailyBudgetMinutes(clean)
+            db.monitoredAppDao().resetAllBudgets(clean)
+            prefs.setLastBudgetResetDate(today())
+        }
+    }
+
     /**
      * Toggles the controller on/off.
      * When turning OFF â†’ records today's date so the service auto-re-enables after midnight.

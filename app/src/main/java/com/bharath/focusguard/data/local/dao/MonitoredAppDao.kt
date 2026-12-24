@@ -18,6 +18,9 @@ interface MonitoredAppDao {
     @Upsert
     suspend fun upsert(app: MonitoredApp)
 
+    @Query("UPDATE monitored_apps SET dailyBudgetMinutes = :minutes")
+    suspend fun resetAllBudgets(minutes: Int)
+
     @Delete
     suspend fun delete(app: MonitoredApp)
 }
