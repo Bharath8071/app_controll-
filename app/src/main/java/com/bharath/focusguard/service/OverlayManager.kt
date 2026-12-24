@@ -209,7 +209,9 @@ class OverlayManager(private val context: Context) {
                             scope.launch { persistTaskCheck(task, checked) }
                         },
                         onContinue = { showTimePicker(app, minutesLeft, onSessionPicked) },
-                        onGoHome = { goHome() }
+                        onGoHome = { goHome() },
+                        minutesUsedToday = (app.dailyBudgetMinutes - minutesLeft).coerceAtLeast(0),
+                        dailyBudgetMinutes = app.dailyBudgetMinutes,
                     )
                 }
             }

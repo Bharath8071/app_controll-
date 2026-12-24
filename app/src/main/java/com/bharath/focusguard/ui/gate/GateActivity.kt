@@ -44,13 +44,21 @@ class GateActivity : ComponentActivity() {
             SketchTheme {
                 var showPicker by remember { mutableStateOf(false) }
                 var tasks by remember { mutableStateOf<List<NotionTask>>(emptyList()) }
+                var dailyBudget by remember { mutableIntStateOf(0) }
+                var usedToday by remember { mutableIntStateOf(0) }
 
-                // Load cached Notion tasks on IO, then refresh from network
+                // Load cached Notion tasks & today's usage on IO, then refresh from network
                 LaunchedEffect(Unit) {
-                    val cached = withContext(Dispatchers.IO) {
-                        db.notionTaskDao().getTopPriorityOnce()
+                    val (cached, budget, used) = withContext(Dispatchers.IO) {
+                        val list = db.notionTaskDao().getTopPriorityOnce()
+                        val monitored = db.monitoredAppDao().getByPackage(pkg)
+                        val b = monitored?.dailyBudgetMinutes ?: 0
+                        val u = (b - minutesLeft).coerceAtLeast(0)
+                        Triple(list, b, u)
                     }
                     tasks = cached
+                    dailyBudget = budget
+                    usedToday = used
                     // Background Notion sync (best-effort)
                     withContext(Dispatchers.IO) {
                         try {
@@ -83,7 +91,9 @@ class GateActivity : ComponentActivity() {
                             }
                         },
                         onContinue = { showPicker = true },
-                        onGoHome   = { goHome() }
+                        onGoHome   = { goHome() },
+                        minutesUsedToday = usedToday,
+                        dailyBudgetMinutes = dailyBudget,
                     )
                 } else {
                     TimePickerScreen(

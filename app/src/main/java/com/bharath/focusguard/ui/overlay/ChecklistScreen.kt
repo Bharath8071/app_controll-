@@ -56,8 +56,14 @@ fun ChecklistScreen(
     onToggle: (NotionTask, Boolean) -> Unit,
     onContinue: () -> Unit,
     onGoHome: () -> Unit = {},
+    minutesUsedToday: Int = 0,
+    dailyBudgetMinutes: Int = 0,
 ) {
     val colors = LocalKatonColors.current
+    val minutesLeft = (dailyBudgetMinutes - minutesUsedToday).coerceAtLeast(0)
+    val usedFormatted = remember(minutesUsedToday) { formatDurationUpper(minutesUsedToday) }
+    val budgetFormatted = remember(dailyBudgetMinutes) { formatDurationLower(dailyBudgetMinutes) }
+    val leftFormatted = remember(minutesLeft) { formatDurationLower(minutesLeft) }
 
     // Silent 10-second reflection pause (unlocks quietly without countdown digits)
     var isButtonEnabled by remember { mutableStateOf(false) }
@@ -88,25 +94,38 @@ fun ChecklistScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Header eyebrow
+            // Header eyebrow (no app name, no 1/2 badge)
             Text(
                 text = "BEFORE YOU OPEN",
                 style = katonStyle(KatonFonts.Ui, 10.sp, colors.muted, FontWeight.Black, letterSpacing = 0.9.sp),
             )
 
-            // App title + tilted handwritten reminder
+            // Option A Hero Usage Time (no progress bar, no "remember your priorities")
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = appName.uppercase(),
-                    style = katonStyle(KatonFonts.Display, 26.sp, colors.ink, letterSpacing = (-0.5).sp),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "remember your priorities",
-                    style = katonStyle(KatonFonts.Hand, 13.sp, colors.orange),
-                    modifier = Modifier.rotate(-2.5f),
-                )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = usedFormatted,
+                        style = katonStyle(KatonFonts.Display, 32.sp, colors.ink, letterSpacing = (-0.5).sp),
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = "USED TODAY",
+                        style = katonStyle(KatonFonts.Display, 14.sp, colors.orange, letterSpacing = 0.4.sp),
+                        modifier = Modifier.padding(bottom = 4.dp),
+                        maxLines = 1,
+                    )
+                }
+                if (dailyBudgetMinutes > 0) {
+                    Text(
+                        text = "of $budgetFormatted daily budget · $leftFormatted left",
+                        style = katonStyle(KatonFonts.Ui, 12.sp, colors.muted, FontWeight.Medium),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             // Section divider + label
@@ -138,7 +157,7 @@ fun ChecklistScreen(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "Take a breath before opening $appName.",
+                        text = "Take a breath before continuing.",
                         style = katonStyle(KatonFonts.Ui, 13.sp, colors.ink, FontWeight.Bold),
                     )
                     Text(
@@ -163,17 +182,40 @@ fun ChecklistScreen(
 
             Spacer(Modifier.height(2.dp))
 
-            // Primary Continue button (quietly disabled for 10s reflection)
+            // Swapped buttons:
+            // 1. Primary bright orange GO HOME button first
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp)
                     .verdiqtBox(
                         colors = colors,
-                        background = if (isButtonEnabled) colors.orange else colors.trackEmpty,
-                        borderColor = if (isButtonEnabled) (if (colors.isDark) colors.orange else Color(0xFF14131A)) else colors.borderHairline,
+                        background = colors.orange,
+                        borderColor = if (colors.isDark) colors.orange else Color(0xFF14131A),
                         cornerRadius = KatonRadius.Control,
-                        shadowOffset = if (isButtonEnabled && !colors.isDark) 2.dp else 0.dp,
+                        shadowOffset = if (colors.isDark) 0.dp else 2.dp,
+                    )
+                    .clickable { onGoHome() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "GO HOME",
+                    style = katonStyle(KatonFonts.Display, 13.sp, colors.onOrange, letterSpacing = 0.6.sp),
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            // 2. Secondary Continue button below (quietly unlocks after 10s reflection)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .verdiqtBox(
+                        colors = colors,
+                        background = if (isButtonEnabled) colors.cardBg else colors.trackEmpty,
+                        borderColor = if (isButtonEnabled) colors.border else colors.borderHairline,
+                        cornerRadius = KatonRadius.Control,
+                        shadowOffset = 0.dp,
                     )
                     .clickable(enabled = isButtonEnabled) { onContinue() },
                 contentAlignment = Alignment.Center,
@@ -182,32 +224,10 @@ fun ChecklistScreen(
                     text = "CONTINUE →",
                     style = katonStyle(
                         family = KatonFonts.Display,
-                        size = 13.sp,
-                        color = if (isButtonEnabled) colors.onOrange else colors.subtle,
+                        size = 12.sp,
+                        color = if (isButtonEnabled) colors.ink else colors.subtle,
                         letterSpacing = 0.6.sp,
                     ),
-                    textAlign = TextAlign.Center,
-                )
-            }
-
-            // Secondary Go Home button
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(42.dp)
-                    .verdiqtBox(
-                        colors = colors,
-                        background = colors.cardBg,
-                        borderColor = colors.border,
-                        cornerRadius = KatonRadius.Control,
-                        shadowOffset = 0.dp,
-                    )
-                    .clickable { onGoHome() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = "GO HOME",
-                    style = katonStyle(KatonFonts.Display, 12.sp, colors.muted, letterSpacing = 0.6.sp),
                     textAlign = TextAlign.Center,
                 )
             }
@@ -321,6 +341,28 @@ private fun VerdiqtTaskRow(
                     }
                 },
         )
+    }
+}
+
+private fun formatDurationUpper(minutes: Int): String {
+    val m = minutes.coerceAtLeast(0)
+    val h = m / 60
+    val rem = m % 60
+    return when {
+        h > 0 && rem > 0 -> "${h}H ${rem}M"
+        h > 0 -> "${h}H"
+        else -> "${rem}M"
+    }
+}
+
+private fun formatDurationLower(minutes: Int): String {
+    val m = minutes.coerceAtLeast(0)
+    val h = m / 60
+    val rem = m % 60
+    return when {
+        h > 0 && rem > 0 -> "${h}h ${rem}m"
+        h > 0 -> "${h}h"
+        else -> "${rem}m"
     }
 }
 
