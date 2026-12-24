@@ -62,7 +62,6 @@ fun ChecklistScreen(
     val colors = LocalKatonColors.current
     val minutesLeft = (dailyBudgetMinutes - minutesUsedToday).coerceAtLeast(0)
     val usedFormatted = remember(minutesUsedToday) { formatDurationUpper(minutesUsedToday) }
-    val budgetFormatted = remember(dailyBudgetMinutes) { formatDurationLower(dailyBudgetMinutes) }
     val leftFormatted = remember(minutesLeft) { formatDurationLower(minutesLeft) }
 
     // Silent 10-second reflection pause (unlocks quietly without countdown digits)
@@ -104,23 +103,23 @@ fun ChecklistScreen(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
                     verticalAlignment = Alignment.Bottom,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
                         text = usedFormatted,
-                        style = katonStyle(KatonFonts.Display, 32.sp, colors.ink, letterSpacing = (-0.5).sp),
+                        style = katonStyle(KatonFonts.Display, 34.sp, colors.ink, letterSpacing = (-0.5).sp),
                         maxLines = 1,
                     )
                     Text(
                         text = "USED TODAY",
-                        style = katonStyle(KatonFonts.Display, 14.sp, colors.orange, letterSpacing = 0.4.sp),
-                        modifier = Modifier.padding(bottom = 4.dp),
+                        style = katonStyle(KatonFonts.Ui, 10.sp, colors.orange, FontWeight.Black, letterSpacing = 0.6.sp),
+                        modifier = Modifier.padding(bottom = 5.dp),
                         maxLines = 1,
                     )
                 }
                 if (dailyBudgetMinutes > 0) {
                     Text(
-                        text = "of $budgetFormatted daily budget · $leftFormatted left",
+                        text = "$leftFormatted left",
                         style = katonStyle(KatonFonts.Ui, 12.sp, colors.muted, FontWeight.Medium),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
