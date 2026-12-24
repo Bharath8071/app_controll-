@@ -31,21 +31,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bharath.focusguard.data.local.entities.MonitoredApp
 import com.bharath.focusguard.ui.onboarding.OnboardingActivity
 import com.bharath.focusguard.ui.theme.FgColor
+import com.bharath.focusguard.ui.theme.KatonColors
+import com.bharath.focusguard.ui.theme.KatonFonts
+import com.bharath.focusguard.ui.theme.KatonRadius
 import com.bharath.focusguard.ui.theme.SketchButton
 import com.bharath.focusguard.ui.theme.SketchCard
 import com.bharath.focusguard.ui.theme.SketchTheme
 import com.bharath.focusguard.ui.theme.TideLine
 import com.bharath.focusguard.ui.theme.dotGridBackground
+import com.bharath.focusguard.ui.theme.katonStyle
 import com.bharath.focusguard.ui.theme.sketchBorder
+import com.bharath.focusguard.ui.theme.verdiqtBox
 import com.bharath.focusguard.util.PermissionUtils
 import kotlinx.coroutines.launch
 
@@ -259,120 +267,159 @@ fun MainScreen(
     val tabEmojis = listOf("🏠", "📊", "⚙️")
 
     val katonColors = com.bharath.focusguard.ui.theme.LocalKatonColors.current
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        containerColor = katonColors.bgStart,
-        bottomBar = {
-            KatonBottomTabBar(
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = drawerState.isOpen,
+        drawerContent = {
+            KatonSettingsDrawerContent(
+                colors = katonColors,
                 darkTheme = darkTheme,
-                currentTab = currentTab,
-                onTab = onTab,
+                notionConnected = notionToken.isNotBlank(),
+                onToggleTheme = onToggleTheme,
+                onOpenPermissions = {
+                    scope.launch { drawerState.close() }
+                    onOpenPermissions()
+                },
+                onOpenNotion = {
+                    scope.launch { drawerState.close() }
+                    showNotion = true
+                },
+                onClose = {
+                    scope.launch { drawerState.close() }
+                },
             )
         },
-        topBar = {
-            if (currentTab != 0) {
-                com.bharath.focusguard.ui.main.KatonTopBar(
-                    colors = katonColors,
+    ) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            containerColor = katonColors.bgStart,
+            bottomBar = {
+                KatonBottomTabBar(
                     darkTheme = darkTheme,
-                    subtitle = if (currentTab == 1) "analytics" else "configuration",
-                    onToggleTheme = onToggleTheme,
+                    currentTab = currentTab,
+                    onTab = onTab,
                 )
+            },
+            topBar = {
+                if (currentTab != 0) {
+                    com.bharath.focusguard.ui.main.KatonTopBar(
+                        colors = katonColors,
+                        darkTheme = darkTheme,
+                        subtitle = if (currentTab == 1) "analytics" else "configuration",
+                        onToggleTheme = onToggleTheme,
+                        onOpenMenu = { scope.launch { drawerState.open() } },
+                    )
+                }
             }
-        }
-    ) { padding ->
-        val context = androidx.compose.ui.platform.LocalContext.current
-        var hasNotificationAccess by remember { mutableStateOf(PermissionUtils.hasNotificationPermission(context)) }
+        ) { padding ->
+            val context = androidx.compose.ui.platform.LocalContext.current
+            var hasNotificationAccess by remember { mutableStateOf(PermissionUtils.hasNotificationPermission(context)) }
 
-        if (currentTab == 0) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-            ) {
-                KatonHomeScreen(
-                    apps = apps,
-                    packageManager = packageManager,
-                    controllerEnabled = controllerEnabled,
-                    darkTheme = darkTheme,
-                    onToggleTheme = onToggleTheme,
-                    onSetControllerEnabled = onSetControllerEnabled,
-                    usageGranted = usageGranted,
-                    todayPhoneUsage = todayPhoneUsage,
-                    onRequestUsage = onRequestUsage,
-                    notificationGranted = hasNotificationAccess,
-                    onRequestNotification = {
-                        onRequestNotificationPermission()
-                        hasNotificationAccess = PermissionUtils.hasNotificationPermission(context)
-                    },
-                    onOpenPermissions = onOpenPermissions,
-                    onAddAppClick = { showPicker = true },
-                    onEditBudget = { editingApp = it },
-                    onRemoveApp = onRemove,
-                    onBlockNow = onBlockNow,
-                    notionConnected = notionToken.isNotBlank(),
-                    onOpenNotion = { showNotion = true },
-                )
-            }
-        } else {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .dotGridBackground()
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
-                    .padding(horizontal = 14.dp)
-            ) {
-                PermissionBanner(onFix = onOpenPermissions)
+            if (currentTab == 0) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                ) {
+                    KatonHomeScreen(
+                        apps = apps,
+                        packageManager = packageManager,
+                        controllerEnabled = controllerEnabled,
+                        darkTheme = darkTheme,
+                        onToggleTheme = onToggleTheme,
+                        onOpenMenu = { scope.launch { drawerState.open() } },
+                        onSetControllerEnabled = onSetControllerEnabled,
+                        usageGranted = usageGranted,
+                        todayPhoneUsage = todayPhoneUsage,
+                        onRequestUsage = onRequestUsage,
+                        notificationGranted = hasNotificationAccess,
+                        onRequestNotification = {
+                            onRequestNotificationPermission()
+                            hasNotificationAccess = PermissionUtils.hasNotificationPermission(context)
+                        },
+                        onOpenPermissions = onOpenPermissions,
+                        onAddAppClick = { showPicker = true },
+                        onEditBudget = { editingApp = it },
+                        onRemoveApp = onRemove,
+                        onBlockNow = onBlockNow,
+                        notionConnected = notionToken.isNotBlank(),
+                        onOpenNotion = { showNotion = true },
+                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .dotGridBackground()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                            .padding(horizontal = 14.dp)
+                    ) {
+                        PermissionBanner(onFix = onOpenPermissions)
 
-                when (currentTab) {
-                    1 -> {
-                        AnalyticsScreen(
-                            weekly = weekly,
-                            budgetPerDay = budgetPerDay,
-                            usageGranted = usageGranted,
-                            realWeekly = realWeekly,
-                            onRequestUsage = onRequestUsage,
-                            appLabels = appLabels,
-                        )
-                        return@Column
-                    }
-                    2 -> {
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            item {
-                                BlockWindowsScreen(
-                                    windows = windows, activeNow = false,
-                                    onToggle = onToggleWindow, onDelete = onDeleteWindow, onAdd = onAddWindow
+                        when (currentTab) {
+                            1 -> {
+                                AnalyticsScreen(
+                                    weekly = weekly,
+                                    budgetPerDay = budgetPerDay,
+                                    usageGranted = usageGranted,
+                                    realWeekly = realWeekly,
+                                    onRequestUsage = onRequestUsage,
+                                    appLabels = appLabels,
+                                    trailingContent = {
+                                        blockWindowsSection(
+                                            windows = windows,
+                                            activeNow = false,
+                                            onToggle = onToggleWindow,
+                                            onDelete = onDeleteWindow,
+                                            onAdd = onAddWindow,
+                                        )
+                                    },
                                 )
+                                return@Column
                             }
-                            item {
-                                SketchButton(
-                                    onClick = onOpenPermissions,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    fillColor = FgColor.Paper,
-                                    textColor = FgColor.Ink
+                            2 -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(top = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    Text("🔑  Permissions", color = FgColor.Ink, fontWeight = FontWeight.SemiBold)
+                                    SketchCard(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        bgColor = FgColor.Paper,
+                                    ) {
+                                        Column(modifier = Modifier.padding(16.dp)) {
+                                            Text(
+                                                "CONFIG",
+                                                style = katonStyle(
+                                                    KatonFonts.Display,
+                                                    16.sp,
+                                                    FgColor.Ink,
+                                                    letterSpacing = 0.6.sp,
+                                                ),
+                                            )
+                                            Spacer(Modifier.height(6.dp))
+                                            Text(
+                                                "Notes & Notion block coming next",
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                color = FgColor.Slate,
+                                            )
+                                        }
+                                    }
                                 }
-                            }
-                            item {
-                                Text(
-                                    "version ${com.bharath.focusguard.BuildConfig.VERSION_NAME} (${com.bharath.focusguard.BuildConfig.VERSION_CODE})",
-                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    color = FgColor.Slate,
-                                    fontSize = 11.sp,
-                                    textAlign = TextAlign.Center
-                                )
+                                return@Column
                             }
                         }
-                        return@Column
                     }
                 }
             }
-        }
         }
     }
 
@@ -794,6 +841,218 @@ private fun NotionSettingsDialog(
             TextButton(onClick = onDismiss) { Text("Cancel", color = FgColor.Slate) }
         }
     )
+}
+
+@Composable
+private fun KatonSettingsDrawerContent(
+    colors: KatonColors,
+    darkTheme: Boolean,
+    notionConnected: Boolean,
+    onToggleTheme: () -> Unit,
+    onOpenPermissions: () -> Unit,
+    onOpenNotion: () -> Unit,
+    onClose: () -> Unit,
+) {
+    ModalDrawerSheet(
+        modifier = Modifier.width(300.dp),
+        drawerContainerColor = colors.sheetBg,
+        drawerContentColor = colors.ink,
+        drawerShape = RoundedCornerShape(topEnd = KatonRadius.SheetTop, bottomEnd = KatonRadius.SheetTop),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxHeight()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        text = buildAnnotatedString {
+                            append("kat")
+                            withStyle(SpanStyle(color = colors.orangeLogo)) { append("o") }
+                            append("n")
+                        },
+                        style = katonStyle(KatonFonts.Display, 24.sp, colors.ink, letterSpacing = (-0.5).sp),
+                    )
+                    Text(
+                        text = "settings",
+                        style = katonStyle(KatonFonts.Ui, 11.sp, colors.muted, FontWeight.Medium),
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .verdiqtBox(
+                            colors = colors,
+                            background = colors.cardBg,
+                            cornerRadius = KatonRadius.Control,
+                            shadowOffset = if (colors.isDark) 0.dp else 2.dp,
+                        )
+                        .clickable { onClose() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("✕", style = katonStyle(KatonFonts.Display, 14.sp, colors.ink))
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+
+            // Theme Switcher
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verdiqtBox(
+                        colors = colors,
+                        background = colors.cardBg,
+                        cornerRadius = KatonRadius.Card,
+                        shadowOffset = if (colors.isDark) 0.dp else 2.dp,
+                    )
+                    .clickable { onToggleTheme() }
+                    .padding(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "THEME",
+                            style = katonStyle(KatonFonts.Display, 10.sp, colors.muted, letterSpacing = 0.6.sp),
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = if (darkTheme) "Dark Grid" else "White Studio Light",
+                            style = katonStyle(KatonFonts.Ui, 15.sp, colors.ink, FontWeight.Bold),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .verdiqtBox(
+                                colors = colors,
+                                background = if (darkTheme) colors.cardNestedBg else colors.amber,
+                                cornerRadius = KatonRadius.Control,
+                                shadowOffset = 0.dp,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = if (darkTheme) "DARK" else "LIGHT",
+                            style = katonStyle(
+                                KatonFonts.Display,
+                                10.sp,
+                                if (darkTheme) colors.amber else Color(0xFF14131A),
+                                letterSpacing = 0.6.sp,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            // Permissions
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verdiqtBox(
+                        colors = colors,
+                        background = colors.cardBg,
+                        cornerRadius = KatonRadius.Card,
+                        shadowOffset = if (colors.isDark) 0.dp else 2.dp,
+                    )
+                    .clickable { onOpenPermissions() }
+                    .padding(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "PERMISSIONS",
+                            style = katonStyle(KatonFonts.Display, 10.sp, colors.muted, letterSpacing = 0.6.sp),
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = "Accessibility, Overlay & Usage",
+                            style = katonStyle(KatonFonts.Ui, 14.sp, colors.ink, FontWeight.Bold),
+                        )
+                    }
+                    Text("→", style = katonStyle(KatonFonts.Display, 16.sp, colors.muted))
+                }
+            }
+
+            // Notion Connection
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verdiqtBox(
+                        colors = colors,
+                        background = colors.cardBg,
+                        cornerRadius = KatonRadius.Card,
+                        shadowOffset = if (colors.isDark) 0.dp else 2.dp,
+                    )
+                    .clickable { onOpenNotion() }
+                    .padding(14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "NOTION CONNECTION",
+                            style = katonStyle(KatonFonts.Display, 10.sp, colors.muted, letterSpacing = 0.6.sp),
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = if (notionConnected) "Connected" else "Disconnected",
+                            style = katonStyle(KatonFonts.Ui, 14.sp, colors.ink, FontWeight.Bold),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .verdiqtBox(
+                                colors = colors,
+                                background = if (notionConnected) colors.greenSoft else colors.cardNestedBg,
+                                borderColor = if (notionConnected) colors.green else colors.border,
+                                cornerRadius = KatonRadius.Control,
+                                shadowOffset = 0.dp,
+                            )
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = if (notionConnected) "CONNECTED" else "SETUP",
+                            style = katonStyle(
+                                KatonFonts.Display,
+                                10.sp,
+                                if (notionConnected) colors.green else colors.muted,
+                                letterSpacing = 0.6.sp,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            Text(
+                text = "Version ${com.bharath.focusguard.BuildConfig.VERSION_NAME} (${com.bharath.focusguard.BuildConfig.VERSION_CODE})",
+                modifier = Modifier.fillMaxWidth(),
+                style = katonStyle(KatonFonts.Ui, 12.sp, colors.muted),
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
 }
 
 internal fun drawableToBitmap(drawable: Drawable): Bitmap {

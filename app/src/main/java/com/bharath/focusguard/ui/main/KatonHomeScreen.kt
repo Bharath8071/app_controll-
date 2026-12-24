@@ -130,6 +130,7 @@ fun KatonHomeScreen(
     controllerEnabled: Boolean,
     darkTheme: Boolean,
     onToggleTheme: () -> Unit,
+    onOpenMenu: () -> Unit = {},
     onSetControllerEnabled: (Boolean) -> Unit,
     usageGranted: Boolean,
     todayPhoneUsage: List<Pair<String, Long>>,
@@ -430,6 +431,7 @@ fun KatonHomeScreen(
                 colors = colors,
                 darkTheme = darkTheme,
                 onToggleTheme = onToggleTheme,
+                onOpenMenu = onOpenMenu,
             )
 
             BoxWithConstraints(
@@ -880,6 +882,7 @@ fun KatonTopBar(
     darkTheme: Boolean = colors.isDark,
     subtitle: String = "focus guard",
     onToggleTheme: () -> Unit,
+    onOpenMenu: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
@@ -903,9 +906,9 @@ fun KatonTopBar(
                     .clickable(
                         indication = null,
                         interactionSource = remember { MutableInteractionSource() },
-                        onClick = { /* Future side panel */ },
+                        onClick = onOpenMenu,
                     )
-                    .semantics { contentDescription = "Menu (coming soon)" },
+                    .semantics { contentDescription = "Open settings menu" },
                 contentAlignment = Alignment.Center,
             ) {
                 Canvas(modifier = Modifier.size(18.dp)) {

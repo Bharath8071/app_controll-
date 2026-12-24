@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -232,6 +233,7 @@ fun AnalyticsScreen(
     realWeekly: List<com.bharath.focusguard.data.local.entities.AppDaily> = emptyList(),
     onRequestUsage: () -> Unit = {},
     appLabels: Map<String, String> = emptyMap(),
+    trailingContent: (LazyListScope.() -> Unit)? = null,
 ) {
     // Prefer real phone usage when Usage Access is granted; otherwise fall
     // back to FocusGuard's own session minutes.
@@ -470,13 +472,119 @@ fun AnalyticsScreen(
             }
         }
 
+        trailingContent?.invoke()
+
         item { Spacer(Modifier.height(16.dp)) }
     }
 }
 
 // ══════════════════════════════════════════════════════════════════
-//  BLOCK WINDOWS SCREEN — sketch list of time-block windows
+//  BLOCK WINDOWS — embeddable LazyListScope section & standalone screen
 // ══════════════════════════════════════════════════════════════════
+
+fun LazyListScope.blockWindowsSection(
+    windows: List<BlockWindow>,
+    activeNow: Boolean,
+    onToggle: (BlockWindow) -> Unit,
+    onDelete: (Long) -> Unit,
+    onAdd: () -> Unit,
+) {
+    item {
+        Spacer(Modifier.height(8.dp))
+        Text("block windows", style = MaterialTheme.typography.headlineLarge, color = FgColor.Ink)
+    }
+    if (windows.isEmpty()) {
+        item {
+            Text(
+                "no block windows set.",
+                color = FgColor.Slate,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    } else {
+        items(windows, key = { "bw_${it.id}" }) { w ->
+            BlockWindowCard(
+                window = w,
+                activeNow = activeNow,
+                onToggle = onToggle,
+                onDelete = onDelete,
+            )
+        }
+    }
+    if (activeNow) {
+        item {
+            Text(
+                "block is active. leave early from the block screen.",
+                color = FgColor.Slate,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+    }
+    item {
+        SketchButton(
+            onClick = onAdd,
+            text = "+ add block window",
+            fillColor = FgColor.Ink,
+            textColor = FgColor.Paper,
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+        )
+    }
+}
+
+@Composable
+private fun BlockWindowCard(
+    window: BlockWindow,
+    activeNow: Boolean,
+    onToggle: (BlockWindow) -> Unit,
+    onDelete: (Long) -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(
+                if (window.enabled) FgColor.GreenSoft else FgColor.Paper,
+                RoundedCornerShape(14.dp),
+            )
+            .sketchBorder(
+                if (window.enabled) FgColor.Green else FgColor.Line,
+                strokeWidth = 2.dp,
+                cornerRadius = 14.dp,
+            )
+            .padding(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    window.name.ifBlank { "Block" },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = FgColor.Ink,
+                )
+                Text(
+                    "${window.startMinute / 60}:${"%02d".format(window.startMinute % 60)} – ${window.endMinute / 60}:${"%02d".format(window.endMinute % 60)}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = FgColor.Slate,
+                )
+            }
+            if (activeNow) {
+                PillTag("on", bgColor = FgColor.GreenSoft, textColor = FgColor.TideInk)
+            } else {
+                Switch(
+                    checked = window.enabled,
+                    onCheckedChange = { onToggle(window.copy(enabled = it)) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = FgColor.Paper,
+                        checkedTrackColor = FgColor.Green,
+                        uncheckedThumbColor = FgColor.Slate,
+                        uncheckedTrackColor = FgColor.Line,
+                    ),
+                )
+                TextButton(onClick = { onDelete(window.id) }) {
+                    Text("delete", color = FgColor.Red, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun BlockWindowsScreen(
@@ -494,52 +602,12 @@ fun BlockWindowsScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             items(windows, key = { it.id }) { w ->
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(
-                            if (w.enabled) FgColor.GreenSoft else FgColor.Paper,
-                            RoundedCornerShape(14.dp),
-                        )
-                        .sketchBorder(
-                            if (w.enabled) FgColor.Green else FgColor.Line,
-                            strokeWidth = 2.dp,
-                            cornerRadius = 14.dp,
-                        )
-                        .padding(12.dp),
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                w.name.ifBlank { "Block" },
-                                style = MaterialTheme.typography.titleMedium,
-                                color = FgColor.Ink,
-                            )
-                            Text(
-                                "${w.startMinute / 60}:${"%02d".format(w.startMinute % 60)} – ${w.endMinute / 60}:${"%02d".format(w.endMinute % 60)}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = FgColor.Slate,
-                            )
-                        }
-                        if (activeNow) {
-                            PillTag("on", bgColor = FgColor.GreenSoft, textColor = FgColor.TideInk)
-                        } else {
-                            Switch(
-                                checked = w.enabled,
-                                onCheckedChange = { onToggle(w.copy(enabled = it)) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = FgColor.Paper,
-                                    checkedTrackColor = FgColor.Green,
-                                    uncheckedThumbColor = FgColor.Slate,
-                                    uncheckedTrackColor = FgColor.Line,
-                                ),
-                            )
-                            TextButton(onClick = { onDelete(w.id) }) {
-                                Text("delete", color = FgColor.Red, style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
-                    }
-                }
+                BlockWindowCard(
+                    window = w,
+                    activeNow = activeNow,
+                    onToggle = onToggle,
+                    onDelete = onDelete,
+                )
             }
         }
 
