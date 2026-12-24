@@ -82,30 +82,10 @@ fun TimePickerScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "HOW LONG DO YOU NEED?",
-                    style = katonStyle(KatonFonts.Ui, 10.sp, colors.muted, FontWeight.Black, letterSpacing = 0.9.sp),
-                )
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(colors.amber, RoundedCornerShape(6.dp))
-                        .border(1.2.dp, Color(0xFF14131A), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "2 / 2",
-                        style = katonStyle(KatonFonts.Display, 10.sp, Color(0xFF14131A)),
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
+            Text(
+                text = "HOW LONG DO YOU NEED?",
+                style = katonStyle(KatonFonts.Ui, 10.sp, colors.muted, FontWeight.Black, letterSpacing = 0.9.sp),
+            )
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
