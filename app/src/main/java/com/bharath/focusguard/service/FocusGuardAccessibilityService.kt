@@ -20,6 +20,7 @@ import com.bharath.focusguard.data.local.entities.SessionState
 import com.bharath.focusguard.data.prefs.CooldownManager
 import com.bharath.focusguard.data.prefs.UserPreferences
 import com.bharath.focusguard.ui.gate.GateActivity
+import com.bharath.focusguard.util.InstagramReelDetector
 import com.bharath.focusguard.util.NotificationHelper
 import com.bharath.focusguard.util.PermissionUtils
 import kotlinx.coroutines.*
@@ -81,6 +82,8 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
     /** In-memory map of active session package -> ActiveSessionInfo. */
     private val activeSessionMap = ConcurrentHashMap<String, ActiveSessionInfo>()
+    private val pendingReelCloseMap = ConcurrentHashMap<String, InstagramReelDetector.PendingReelClose>()
+    @Volatile private var lastReelCheckMillis: Long = 0L
 
     /** Timestamp when exit to home was triggered, used to suppress re-entrant events from the dying monitored app. */
     @Volatile
@@ -162,6 +165,9 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
                 overlayManager.hideAll()
+                if (pendingReelCloseMap.isNotEmpty()) {
+                    pendingReelCloseMap.keys.toList().forEach { finalizeExpiredSession(it) }
+                }
             }
         }
     }
@@ -334,11 +340,35 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         // Some OEM ROMs deliver CONTENT_CHANGED instead of STATE_CHANGED on in-app navigation.
         val eventType = event?.eventType ?: return
         if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
-            eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) return
+            eventType != AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            eventType != AccessibilityEvent.TYPE_VIEW_SCROLLED) return
+
+        val newPkg = event.packageName?.toString() ?: return
+
+        // Fast-path: TYPE_VIEW_SCROLLED is only needed during an active Instagram Reels grace window.
+        val hasPendingReel = pendingReelCloseMap.containsKey(InstagramReelDetector.INSTAGRAM_PACKAGE)
+        if (eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+            if (hasPendingReel && newPkg == InstagramReelDetector.INSTAGRAM_PACKAGE) {
+                evaluatePendingReelClose(event)
+            }
+            return
+        }
+
+        // If waiting for the current Instagram Reel to finish, detect leaving Instagram or Reel change.
+        if (hasPendingReel && !isIgnoredTransientPackage(newPkg)) {
+            if (newPkg != InstagramReelDetector.INSTAGRAM_PACKAGE) {
+                finalizeExpiredSession(InstagramReelDetector.INSTAGRAM_PACKAGE)
+            } else {
+                val nowMs = System.currentTimeMillis()
+                if (eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || nowMs - lastReelCheckMillis >= 120L) {
+                    lastReelCheckMillis = nowMs
+                    evaluatePendingReelClose(event)
+                }
+            }
+        }
 
         // For CONTENT_CHANGED: only process if the source package actually changed foreground.
         // This prevents excessive re-triggers from scroll/text events within the same app.
-        val newPkg = event.packageName?.toString() ?: return
         if (eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
             newPkg == currentForegroundPkg) return
 
@@ -713,6 +743,18 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         }
 
         val now = System.currentTimeMillis()
+
+        // Evaluate active Reels grace windows on each 1s tick (enforces 90s cap & catches missed scroll events)
+        if (pendingReelCloseMap.isNotEmpty()) {
+            for ((pkg, pending) in pendingReelCloseMap.toMap()) {
+                if (now >= pending.deadlineMillis || !isAppInForeground(pkg)) {
+                    finalizeExpiredSession(pkg)
+                } else {
+                    evaluatePendingReelClose(null)
+                }
+            }
+        }
+
         val expiredPackages = mutableListOf<String>()
 
         for ((pkg, session) in activeSessionMap) {
@@ -767,9 +809,10 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             val livePkg = getLiveForegroundPackage()
             if (livePkg != null && enabledMonitoredPackages.contains(livePkg) && !isIgnoredTransientPackage(livePkg) && !isLauncherPackage(livePkg)) {
                 val hasActiveSession = activeSessionMap.containsKey(livePkg)
+                val hasPendingReel = pendingReelCloseMap.containsKey(livePkg)
                 val isOverlayActive = overlayManager.isBlocking(livePkg) || overlayManager.isGating(livePkg)
 
-                if (!hasActiveSession && !isOverlayActive) {
+                if (!hasActiveSession && !hasPendingReel && !isOverlayActive) {
                     serviceScope.launch {
                         val monitored = db.monitoredAppDao().getByPackage(livePkg)
                         if (monitored != null && monitored.isEnabled) {
@@ -806,11 +849,58 @@ class FocusGuardAccessibilityService : AccessibilityService() {
     }
 
     /**
-     * Called the instant the session countdown expires.
-     * Enforces the standard 10-minute cooldown blocker, forcibly exits the monitored app to Home,
-     * and notifies the user.
+     * Evaluates an active Instagram Reels grace window against the current Accessibility tree.
+     * Closes Instagram and starts the 10-minute cooldown as soon as a new Reel opens,
+     * the user leaves Reels, or the 90-second safety cap expires.
+     */
+    private fun evaluatePendingReelClose(event: AccessibilityEvent?) {
+        val pkg = InstagramReelDetector.INSTAGRAM_PACKAGE
+        val current = pendingReelCloseMap[pkg] ?: return
+        val now = System.currentTimeMillis()
+        val snapshot = InstagramReelDetector.inspectActiveWindow(rootInActiveWindow, event)
+        val updated = InstagramReelDetector.backfillBaseline(current, snapshot)
+        if (updated != current) {
+            pendingReelCloseMap[pkg] = updated
+        }
+        val decision = InstagramReelDetector.evaluateTransition(updated, snapshot, now)
+        if (decision != InstagramReelDetector.ReelDecision.WAIT) {
+            finalizeExpiredSession(pkg)
+        }
+    }
+
+    /**
+     * Called when the session countdown reaches 0.
+     * If the user is actively watching an Instagram Reel, silently lets the current Reel finish
+     * and closes Instagram when a new Reel opens (or on leaving Reels / 90s cap).
      */
     private fun onTimerExpired(pkg: String) {
+        activeSessionMap.remove(pkg)
+        NotificationHelper.cancelSessionNotification(applicationContext, pkg)
+
+        if (pkg == InstagramReelDetector.INSTAGRAM_PACKAGE && isAppInForeground(pkg)) {
+            val snapshot = InstagramReelDetector.inspectActiveWindow(rootInActiveWindow, null)
+            if (snapshot.inReelsPlayer) {
+                val now = System.currentTimeMillis()
+                pendingReelCloseMap[pkg] = InstagramReelDetector.PendingReelClose(
+                    packageName = pkg,
+                    startedAtMillis = now,
+                    deadlineMillis = now + InstagramReelDetector.MAX_GRACE_MILLIS,
+                    initialPagerIndex = snapshot.pagerIndex,
+                    initialSignature = snapshot.reelSignature,
+                )
+                return
+            }
+        }
+
+        finalizeExpiredSession(pkg)
+    }
+
+    /**
+     * Ends the session in Room, starts the standard 10-minute cooldown break,
+     * forcibly exits the monitored app to Home if in foreground, and notifies the user.
+     */
+    private fun finalizeExpiredSession(pkg: String) {
+        pendingReelCloseMap.remove(pkg)
         activeSessionMap.remove(pkg)
         NotificationHelper.cancelSessionNotification(applicationContext, pkg)
 
@@ -831,8 +921,6 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             val cooldownExpiresAt = cooldownManager.startCooldown(pkg)
 
             withContext(Dispatchers.Main) {
-                // Design change: Remove blocker overlay completely!
-                // Instantly remove any overlays and force exit to Home.
                 overlayManager.hideAll()
 
                 val inMonitoredApp = isAppInForeground(pkg)

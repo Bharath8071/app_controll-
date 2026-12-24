@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeViewScrolled"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows|flagRequestFilterKeyEvents|flagReportViewIds"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
     android:canRequestFilterKeyEvents="true"
     android:notificationTimeout="50"
     android:settingsActivity=".ui.main.MainActivity"
@@ -26,8 +26,11 @@
   canRequestFilterKeyEvents=true — standalone attribute required alongside the flag on Android 13+
                                    to reliably capture back-key events through the overlay.
 
-  canRetrieveWindowContent=false — we only need window metadata, not screen text. Privacy-preserving
-                                   and keeps the Play Store accessibility-usage justification honest.
+    typeViewScrolled        — detects vertical Reels pager swipes during an active grace-close window.
+
+  canRetrieveWindowContent=true — inspected strictly during an active Instagram Reels grace-close
+                                  window to detect when the current Reel changes or exits. No message
+                                  text or personal content is stored or transmitted.
 
   settingsActivity — required by MIUI 14 and One UI 6 to show a "Settings" link next to the toggle
                      in Accessibility settings. Without it some OEM ROMs refuse to enable the service.
