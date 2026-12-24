@@ -1,17 +1,22 @@
 package com.bharath.focusguard.ui.main
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,14 +27,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SubdirectoryArrowRight
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -42,12 +44,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bharath.focusguard.data.local.entities.NotionTask
@@ -56,15 +61,15 @@ import com.bharath.focusguard.ui.theme.KatonFonts
 import com.bharath.focusguard.ui.theme.KatonRadius
 import com.bharath.focusguard.ui.theme.KatonThemeState
 import com.bharath.focusguard.ui.theme.katonStyle
+import kotlin.math.roundToInt
 
 /**
  * Tab 03 (NOTES): Option 4 — Thumb-First Minimal Checklist.
- * - Clean Local | Notion toggle at the top
- * - Borderless dot-grid list with hairline dividers (no remaining counter)
- * - Order-based priority from High (01) to Low
- * - Swappable rows (drag handle + up/down swap)
- * - Nested sub-checklist support on local tasks
- * - Bottom-docked "+ New checklist item" bar for one-handed thumb entry
+ * - Clean Local | Notion toggle at the top (no remaining counter, no priority numbers)
+ * - Drag handle (⋮⋮) to reorder (top-to-bottom = High to Low priority)
+ * - Right-to-left swipe (YouTube playlist style) to reveal trash icon & remove
+ * - Collapsible Todoist/Things-style nested sub-tasks with tree connector
+ * - Bottom-docked "+ New checklist item..." bar
  */
 @Composable
 fun NotesChecklistScreen(
@@ -88,7 +93,7 @@ fun NotesChecklistScreen(
 ) {
     val colors = KatonThemeState.colors
     var newItemText by remember { mutableStateOf("") }
-    var activeSubInputParentId by remember { mutableStateOf<String?>(null) }
+    var expandedItemId by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -144,7 +149,7 @@ fun NotesChecklistScreen(
 
         Spacer(Modifier.height(10.dp))
 
-        // ── Borderless Thumb-First Paper List (Order = Priority High -> Low) ──
+        // ── Borderless Thumb-First Paper List ──
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
@@ -172,19 +177,15 @@ fun NotesChecklistScreen(
                             total = localItems.size,
                             item = item,
                             colors = colors,
-                            showSubInput = activeSubInputParentId == item.id,
-                            onToggleSubInput = {
-                                activeSubInputParentId =
-                                    if (activeSubInputParentId == item.id) null else item.id
+                            isExpanded = expandedItemId == item.id,
+                            onToggleExpand = {
+                                expandedItemId = if (expandedItemId == item.id) null else item.id
                             },
                             onToggle = { onToggleLocal(item.id) },
                             onDelete = { onDeleteLocal(item.id) },
                             onMoveUp = { if (index > 0) onSwapLocal(index, index - 1) },
                             onMoveDown = { if (index < localItems.lastIndex) onSwapLocal(index, index + 1) },
-                            onAddSub = { text ->
-                                onAddLocalSub(item.id, text)
-                                activeSubInputParentId = null
-                            },
+                            onAddSub = { text -> onAddLocalSub(item.id, text) },
                             onToggleSub = { subId -> onToggleLocalSub(item.id, subId) },
                             onDeleteSub = { subId -> onDeleteLocalSub(item.id, subId) },
                         )
@@ -335,8 +336,8 @@ private fun LocalChecklistRow(
     total: Int,
     item: LocalChecklistItem,
     colors: KatonColors,
-    showSubInput: Boolean,
-    onToggleSubInput: () -> Unit,
+    isExpanded: Boolean,
+    onToggleExpand: () -> Unit,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
     onMoveUp: () -> Unit,
@@ -346,239 +347,176 @@ private fun LocalChecklistRow(
     onDeleteSub: (String) -> Unit,
 ) {
     var dragAccum by remember(item.id) { mutableFloatStateOf(0f) }
-    var subText by remember(item.id, showSubInput) { mutableStateOf("") }
-    val priorityLabel = (index + 1).toString().padStart(2, '0')
-    val isHighPriority = index < 3
+    var subText by remember(item.id, isExpanded) { mutableStateOf("") }
+    val chevronRot by animateFloatAsState(
+        targetValue = if (isExpanded) 90f else 0f,
+        label = "expand_chevron",
+    )
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+    Column(modifier = Modifier.fillMaxWidth()) {
+        SwipeToRemoveBox(
+            itemKey = item.id,
+            rowBg = colors.bgStart,
+            onDelete = onDelete,
         ) {
-            // Drag handle for swapping order (High -> Low priority)
-            Icon(
-                imageVector = Icons.Rounded.DragIndicator,
-                contentDescription = "Reorder",
-                tint = colors.subtle,
-                modifier = Modifier
-                    .size(18.dp)
-                    .pointerInput(index, total) {
-                        detectVerticalDragGestures(
-                            onDragEnd = { dragAccum = 0f },
-                            onDragCancel = { dragAccum = 0f },
-                        ) { _, dragAmount ->
-                            dragAccum += dragAmount
-                            val threshold = 48f
-                            if (dragAccum <= -threshold && index > 0) {
-                                dragAccum = 0f
-                                onMoveUp()
-                            } else if (dragAccum >= threshold && index < total - 1) {
-                                dragAccum = 0f
-                                onMoveDown()
-                            }
-                        }
-                    },
-            )
-
-            // Order-based priority badge (01 = highest)
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(if (isHighPriority) colors.orange else colors.cardNestedBg)
-                    .border(
-                        1.dp,
-                        if (isHighPriority) colors.border else colors.borderHairline,
-                        RoundedCornerShape(5.dp),
-                    )
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = priorityLabel,
-                    style = katonStyle(
-                        KatonFonts.Display,
-                        10.sp,
-                        if (isHighPriority) colors.onOrange else colors.muted,
-                    ),
-                )
-            }
-
-            // Checkbox
-            SquareCheckBox(
-                checked = item.done,
-                colors = colors,
-                sizeDp = 22,
-                onClick = onToggle,
-            )
-
-            // Task label
-            Text(
-                text = item.text,
-                style = katonStyle(
-                    KatonFonts.Ui,
-                    14.sp,
-                    if (item.done) colors.subtle else colors.ink,
-                    FontWeight.SemiBold,
-                ).copy(
-                    textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
-                ),
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onToggle() },
-            )
-
-            // Quick Swap Up / Down + Add Sub + Delete
-            if (index > 0) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowUpward,
-                    contentDescription = "Move higher priority",
-                    tint = colors.muted,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable { onMoveUp() },
-                )
-            }
-            if (index < total - 1) {
-                Icon(
-                    imageVector = Icons.Rounded.ArrowDownward,
-                    contentDescription = "Move lower priority",
-                    tint = colors.muted,
-                    modifier = Modifier
-                        .size(18.dp)
-                        .clickable { onMoveDown() },
-                )
-            }
-            Icon(
-                imageVector = Icons.Rounded.Add,
-                contentDescription = "Add nested item",
-                tint = if (showSubInput) colors.orange else colors.muted,
-                modifier = Modifier
-                    .size(19.dp)
-                    .clickable { onToggleSubInput() },
-            )
-            Icon(
-                imageVector = Icons.Rounded.Close,
-                contentDescription = "Delete",
-                tint = colors.subtle,
-                modifier = Modifier
-                    .size(17.dp)
-                    .clickable { onDelete() },
-            )
-        }
-
-        // ── Nested Sub-Checklist Items ──
-        if (item.subItems.isNotEmpty() || showSubInput) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 34.dp, top = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(vertical = 12.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                item.subItems.forEach { sub ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.SubdirectoryArrowRight,
-                            contentDescription = null,
-                            tint = colors.subtle,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        SquareCheckBox(
-                            checked = sub.done,
-                            colors = colors,
-                            sizeDp = 18,
-                            onClick = { onToggleSub(sub.id) },
-                        )
-                        Text(
-                            text = sub.text,
-                            style = katonStyle(
-                                KatonFonts.Ui,
-                                12.sp,
-                                if (sub.done) colors.subtle else colors.muted,
-                                FontWeight.Medium,
-                            ).copy(
-                                textDecoration = if (sub.done) TextDecoration.LineThrough else TextDecoration.None,
-                            ),
-                            modifier = Modifier
-                                .weight(1f)
-                                .clickable { onToggleSub(sub.id) },
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Remove nested item",
-                            tint = colors.subtle,
-                            modifier = Modifier
-                                .size(15.dp)
-                                .clickable { onDeleteSub(sub.id) },
-                        )
-                    }
-                }
+                // Drag handle for vertical swapping (High -> Low priority)
+                Icon(
+                    imageVector = Icons.Rounded.DragIndicator,
+                    contentDescription = "Reorder",
+                    tint = colors.subtle,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .pointerInput(index, total) {
+                            detectVerticalDragGestures(
+                                onDragEnd = { dragAccum = 0f },
+                                onDragCancel = { dragAccum = 0f },
+                            ) { _, dragAmount ->
+                                dragAccum += dragAmount
+                                val threshold = 48f
+                                if (dragAccum <= -threshold && index > 0) {
+                                    dragAccum = 0f
+                                    onMoveUp()
+                                } else if (dragAccum >= threshold && index < total - 1) {
+                                    dragAccum = 0f
+                                    onMoveDown()
+                                }
+                            }
+                        },
+                )
 
-                if (showSubInput) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(KatonRadius.Control))
-                                .background(colors.cardBg)
-                                .border(1.dp, colors.border, RoundedCornerShape(KatonRadius.Control))
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                SquareCheckBox(
+                    checked = item.done,
+                    colors = colors,
+                    sizeDp = 22,
+                    onClick = onToggle,
+                )
+
+                Text(
+                    text = item.text,
+                    style = katonStyle(
+                        KatonFonts.Ui,
+                        14.sp,
+                        if (item.done) colors.subtle else colors.ink,
+                        FontWeight.SemiBold,
+                    ).copy(
+                        textDecoration = if (item.done) TextDecoration.LineThrough else TextDecoration.None,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { onToggle() },
+                )
+
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = "Nested sub-tasks",
+                    tint = if (isExpanded) colors.orange else colors.muted,
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(chevronRot)
+                        .clickable { onToggleExpand() },
+                )
+            }
+        }
+
+        // ── Collapsible Todoist/Things-style Nested Tree ──
+        if (isExpanded) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+                    .padding(start = 24.dp, bottom = 10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(colors.borderHairline),
+                )
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    item.subItems.forEach { sub ->
+                        SwipeToRemoveBox(
+                            itemKey = sub.id,
+                            rowBg = colors.bgStart,
+                            onDelete = { onDeleteSub(sub.id) },
                         ) {
-                            if (subText.isEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 7.dp, horizontal = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                SquareCheckBox(
+                                    checked = sub.done,
+                                    colors = colors,
+                                    sizeDp = 18,
+                                    onClick = { onToggleSub(sub.id) },
+                                )
                                 Text(
-                                    text = "Add nested step...",
-                                    style = katonStyle(KatonFonts.Ui, 12.sp, colors.subtle),
+                                    text = sub.text,
+                                    style = katonStyle(
+                                        KatonFonts.Ui,
+                                        12.sp,
+                                        if (sub.done) colors.subtle else colors.muted,
+                                        FontWeight.Medium,
+                                    ).copy(
+                                        textDecoration = if (sub.done) TextDecoration.LineThrough else TextDecoration.None,
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clickable { onToggleSub(sub.id) },
                                 )
                             }
-                            BasicTextField(
-                                value = subText,
-                                onValueChange = { subText = it },
-                                singleLine = true,
-                                textStyle = katonStyle(KatonFonts.Ui, 12.sp, colors.ink),
-                                cursorBrush = SolidColor(colors.orange),
-                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                                keyboardActions = KeyboardActions(
-                                    onDone = {
-                                        if (subText.isNotBlank()) {
-                                            onAddSub(subText)
-                                            subText = ""
-                                        }
-                                    }
-                                ),
-                                modifier = Modifier.fillMaxWidth(),
+                        }
+                    }
+
+                    // Clean inline sub-task entry
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(KatonRadius.Control))
+                            .background(colors.cardBg)
+                            .border(1.dp, colors.borderHairline, RoundedCornerShape(KatonRadius.Control))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        if (subText.isEmpty()) {
+                            Text(
+                                text = "+ Add sub-task...",
+                                style = katonStyle(KatonFonts.Ui, 12.sp, colors.subtle),
                             )
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(KatonRadius.Control))
-                                .background(colors.orange)
-                                .clickable {
+                        BasicTextField(
+                            value = subText,
+                            onValueChange = { subText = it },
+                            singleLine = true,
+                            textStyle = katonStyle(KatonFonts.Ui, 12.sp, colors.ink),
+                            cursorBrush = SolidColor(colors.orange),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
                                     if (subText.isNotBlank()) {
                                         onAddSub(subText)
                                         subText = ""
                                     }
                                 }
-                                .padding(horizontal = 10.dp, vertical = 7.dp),
-                        ) {
-                            Text(
-                                text = "ADD",
-                                style = katonStyle(KatonFonts.Display, 10.sp, colors.onOrange),
-                            )
-                        }
+                            ),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
             }
@@ -597,15 +535,13 @@ private fun NotionChecklistRow(
     onMoveDown: () -> Unit,
 ) {
     var dragAccum by remember(task.notionPageId) { mutableFloatStateOf(0f) }
-    val priorityLabel = (index + 1).toString().padStart(2, '0')
-    val isHighPriority = index < 3
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 11.dp),
+            .padding(vertical = 12.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
             imageVector = Icons.Rounded.DragIndicator,
@@ -631,28 +567,6 @@ private fun NotionChecklistRow(
                 },
         )
 
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(5.dp))
-                .background(if (isHighPriority) colors.orange else colors.cardNestedBg)
-                .border(
-                    1.dp,
-                    if (isHighPriority) colors.border else colors.borderHairline,
-                    RoundedCornerShape(5.dp),
-                )
-                .padding(horizontal = 5.dp, vertical = 2.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = priorityLabel,
-                style = katonStyle(
-                    KatonFonts.Display,
-                    10.sp,
-                    if (isHighPriority) colors.onOrange else colors.muted,
-                ),
-            )
-        }
-
         SquareCheckBox(
             checked = task.isChecked,
             colors = colors,
@@ -676,26 +590,71 @@ private fun NotionChecklistRow(
                 .weight(1f)
                 .clickable { onToggle() },
         )
+    }
+}
 
-        if (index > 0) {
+/**
+ * YouTube-playlist-style right-to-left swipe-to-reveal trash icon.
+ * Swiping left reveals the red delete action; swiping far left or tapping the icon removes the item.
+ */
+@Composable
+private fun SwipeToRemoveBox(
+    itemKey: String,
+    rowBg: Color,
+    onDelete: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    var offsetX by remember(itemKey) { mutableFloatStateOf(0f) }
+    val snapWidth = -140f
+    val deleteThreshold = -240f
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp)),
+    ) {
+        // Red Trash background revealed when swiped right-to-left
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(Color(0xFFDC2626))
+                .clickable { onDelete() }
+                .padding(end = 18.dp),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
             Icon(
-                imageVector = Icons.Rounded.ArrowUpward,
-                contentDescription = "Move higher priority",
-                tint = colors.muted,
-                modifier = Modifier
-                    .size(18.dp)
-                    .clickable { onMoveUp() },
+                imageVector = Icons.Rounded.Delete,
+                contentDescription = "Remove",
+                tint = Color.White,
+                modifier = Modifier.size(20.dp),
             )
         }
-        if (index < total - 1) {
-            Icon(
-                imageVector = Icons.Rounded.ArrowDownward,
-                contentDescription = "Move lower priority",
-                tint = colors.muted,
-                modifier = Modifier
-                    .size(18.dp)
-                    .clickable { onMoveDown() },
-            )
+
+        // Foreground row content
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.roundToInt(), 0) }
+                .background(rowBg)
+                .pointerInput(itemKey) {
+                    detectHorizontalDragGestures(
+                        onDragEnd = {
+                            if (offsetX <= deleteThreshold) {
+                                onDelete()
+                            } else if (offsetX <= -65f) {
+                                offsetX = snapWidth
+                            } else {
+                                offsetX = 0f
+                            }
+                        },
+                        onDragCancel = { offsetX = 0f },
+                    ) { _, dragAmount ->
+                        val next = (offsetX + dragAmount).coerceIn(-300f, 0f)
+                        offsetX = next
+                    }
+                },
+        ) {
+            content()
         }
     }
 }
