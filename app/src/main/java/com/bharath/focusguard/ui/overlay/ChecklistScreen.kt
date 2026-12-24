@@ -1,30 +1,42 @@
 package com.bharath.focusguard.ui.overlay
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bharath.focusguard.data.local.entities.NotionTask
-import com.bharath.focusguard.ui.theme.*
+import com.bharath.focusguard.ui.theme.FgColor
+import com.bharath.focusguard.ui.theme.KatonColors
+import com.bharath.focusguard.ui.theme.KatonFonts
+import com.bharath.focusguard.ui.theme.KatonRadius
+import com.bharath.focusguard.ui.theme.LocalKatonColors
+import com.bharath.focusguard.ui.theme.SketchCheckbox
+import com.bharath.focusguard.ui.theme.dotGridBackground
+import com.bharath.focusguard.ui.theme.katonStyle
+import com.bharath.focusguard.ui.theme.verdiqtBackground
+import com.bharath.focusguard.ui.theme.verdiqtBox
 import kotlinx.coroutines.delay
 
 // ══════════════════════════════════════════════════════════════════
-//  CHECKLIST SCREEN — sticky-note style with washi tape
+//  CHECKLIST SCREEN — Verdiqt molded bento Notion task gate (Step 1/2)
 // ══════════════════════════════════════════════════════════════════
 
 @Composable
@@ -35,135 +47,207 @@ fun ChecklistScreen(
     onContinue: () -> Unit,
     onGoHome: () -> Unit = {},
 ) {
-    // 10-second reflection pause. The button stays disabled, but no timer or
-    // progress indicator is shown.
+    val colors = LocalKatonColors.current
+
+    // Silent 10-second reflection pause (unlocks quietly without countdown digits)
     var isButtonEnabled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(10_000L)
         isButtonEnabled = true
     }
 
-    // Full-screen parchment canvas with dot grid
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(FgColor.BgDot)
-            .dotGridBackground()
-            .pointerInput(Unit) { detectTapGestures { } },
+            .verdiqtBackground(colors)
+            .systemBarsPadding()
+            .pointerInput(Unit) { detectTapGestures { } }
+            .padding(horizontal = 18.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Sticky-note card — slightly rotated, yellow bg
-        Box(
+        Column(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.88f)
-                .rotate(-1.1f)
-                .background(FgColor.YellowPad, androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                .sketchBorder(FgColor.Ink, strokeWidth = 2.dp, cornerRadius = 8.dp),
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .verdiqtBox(
+                    colors = colors,
+                    background = colors.sheetBg,
+                    cornerRadius = KatonRadius.Card,
+                )
+                .padding(18.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .rotate(1.1f)  // counter-rotate content so text is straight
-                    .padding(start = 20.dp, end = 20.dp, top = 36.dp, bottom = 20.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            // Header row: eyebrow + step badge
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Header
-                Column {
-                    MetaLabel("before you open")
-                    Text(
-                        appName,
-                        style = MaterialTheme.typography.headlineLarge,
-                        color = FgColor.Ink,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-
                 Text(
-                    "your top tasks",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = FgColor.Slate,
+                    text = "BEFORE YOU OPEN",
+                    style = katonStyle(KatonFonts.Ui, 10.sp, colors.muted, FontWeight.Black, letterSpacing = 0.9.sp),
                 )
-
-                // Task list
-                if (tasks.isEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(FgColor.Paper.copy(0.7f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-                            .sketchBorder(FgColor.Ink.copy(0.4f), strokeWidth = 1.5.dp, cornerRadius = 12.dp)
-                            .padding(14.dp),
-                    ) {
-                        Text(
-                            "can't reach Notion. check your connection.",
-                            color = FgColor.Slate,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                } else {
-                    tasks.take(3).forEach { task ->
-                        SketchTaskRow(task = task, onToggle = onToggle)
-                    }
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                // Continue button — stays disabled for the 10s pause, with no
-                // progress bar or countdown digits.
-                SketchButton(
-                    onClick = onContinue,
-                    text = "continue →",
-                    fillColor = FgColor.Ink,
-                    textColor = FgColor.Paper,
-                    enabled = isButtonEnabled,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                )
-
-                // Go home link
-                TextButton(
-                    onClick = onGoHome,
-                    modifier = Modifier.fillMaxWidth(),
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.amber, RoundedCornerShape(6.dp))
+                        .border(1.2.dp, Color(0xFF14131A), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "go home",
-                        color = FgColor.Ink.copy(0.55f),
-                        style = MaterialTheme.typography.bodyLarge,
+                        text = "1 / 2",
+                        style = katonStyle(KatonFonts.Display, 10.sp, Color(0xFF14131A)),
+                        textAlign = TextAlign.Center,
                     )
                 }
             }
-        }
 
-        // Washi tape at top of card
-        WashiTape(
-            modifier = Modifier.align(Alignment.TopCenter).offset(y = (-10).dp),
-            width = 90.dp,
-            height = 22.dp,
-        )
+            // App title + tilted handwritten reminder
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = appName.uppercase(),
+                    style = katonStyle(KatonFonts.Display, 26.sp, colors.ink, letterSpacing = (-0.5).sp),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = "remember your priorities",
+                    style = katonStyle(KatonFonts.Hand, 13.sp, colors.orange),
+                    modifier = Modifier.rotate(-2.5f),
+                )
+            }
+
+            // Section divider + label
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(colors.borderHairline)
+            )
+
+            Text(
+                text = "YOUR TOP TASKS",
+                style = katonStyle(KatonFonts.Ui, 11.sp, colors.ink, FontWeight.Black, letterSpacing = 0.7.sp),
+            )
+
+            // Task list or clean reflection fallback
+            if (tasks.isEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verdiqtBox(
+                            colors = colors,
+                            background = colors.cardBg,
+                            borderColor = colors.borderHairline,
+                            cornerRadius = 10.dp,
+                            shadowOffset = 0.dp,
+                        )
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "Take a breath before opening $appName.",
+                        style = katonStyle(KatonFonts.Ui, 13.sp, colors.ink, FontWeight.Bold),
+                    )
+                    Text(
+                        text = "No Notion tasks synced yet — check your connection or Notion setup in Home.",
+                        style = katonStyle(KatonFonts.Ui, 11.sp, colors.muted, FontWeight.Medium, lineHeight = 16.sp),
+                    )
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    tasks.take(3).forEach { task ->
+                        VerdiqtTaskRow(colors = colors, task = task, onToggle = onToggle)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            // Primary Continue button (quietly disabled for 10s reflection)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .verdiqtBox(
+                        colors = colors,
+                        background = if (isButtonEnabled) colors.orange else colors.trackEmpty,
+                        borderColor = if (isButtonEnabled) (if (colors.isDark) colors.orange else Color(0xFF14131A)) else colors.borderHairline,
+                        cornerRadius = KatonRadius.Control,
+                        shadowOffset = if (isButtonEnabled && !colors.isDark) 2.dp else 0.dp,
+                    )
+                    .clickable(enabled = isButtonEnabled) { onContinue() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "CONTINUE →",
+                    style = katonStyle(
+                        family = KatonFonts.Display,
+                        size = 13.sp,
+                        color = if (isButtonEnabled) colors.onOrange else colors.subtle,
+                        letterSpacing = 0.6.sp,
+                    ),
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            // Secondary Go Home button
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp)
+                    .verdiqtBox(
+                        colors = colors,
+                        background = colors.cardBg,
+                        borderColor = colors.border,
+                        cornerRadius = KatonRadius.Control,
+                        shadowOffset = 0.dp,
+                    )
+                    .clickable { onGoHome() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "GO HOME",
+                    style = katonStyle(KatonFonts.Display, 12.sp, colors.muted, letterSpacing = 0.6.sp),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
     }
 }
 
-// ──────────────────────────────────────────────────────────────────
-//  Single task row with sketch checkbox
-// ──────────────────────────────────────────────────────────────────
-
 @Composable
-private fun SketchTaskRow(
+private fun VerdiqtTaskRow(
+    colors: KatonColors,
     task: NotionTask,
     onToggle: (NotionTask, Boolean) -> Unit,
 ) {
-    val strikeAnim by animateFloatAsState(
-        targetValue = if (task.isChecked) 1f else 0f,
-        animationSpec = tween(260, easing = FastOutSlowInEasing),
-        label = "strike",
-    )
+    val badgeBg = when (task.priorityRank) {
+        1 -> colors.errorSoft
+        2 -> colors.amberSoft
+        else -> colors.blueSoft
+    }
+    val badgeFg = when (task.priorityRank) {
+        1 -> colors.error
+        2 -> colors.amberInk
+        else -> colors.blue
+    }
+    val badgeText = when (task.priorityRank) {
+        1 -> "HIGH"
+        2 -> "MED"
+        else -> "LOW"
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(FgColor.Paper.copy(0.6f), androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
-            .sketchBorder(FgColor.Ink.copy(0.35f), strokeWidth = 1.5.dp, cornerRadius = 12.dp)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.cardBg, RoundedCornerShape(10.dp))
+            .border(1.2.dp, colors.borderHairline, RoundedCornerShape(10.dp))
+            .clickable { onToggle(task, !task.isChecked) }
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -173,24 +257,38 @@ private fun SketchTaskRow(
             size = 22.dp,
         )
 
-        Column(modifier = Modifier.weight(1f)) {
+        Text(
+            text = task.title,
+            style = katonStyle(
+                family = KatonFonts.Ui,
+                size = 13.sp,
+                color = if (task.isChecked) colors.subtle else colors.ink,
+                weight = FontWeight.Bold,
+                lineHeight = 18.sp,
+            ).copy(
+                textDecoration = if (task.isChecked) TextDecoration.LineThrough else TextDecoration.None,
+            ),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(badgeBg, RoundedCornerShape(6.dp))
+                .border(1.dp, badgeFg.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                .padding(horizontal = 7.dp, vertical = 3.dp),
+            contentAlignment = Alignment.Center,
+        ) {
             Text(
-                task.title,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    textDecoration = if (task.isChecked) TextDecoration.LineThrough else TextDecoration.None,
-                ),
-                color = if (task.isChecked) FgColor.Slate else FgColor.Ink,
-            )
-            Text(
-                priorityLabel(task.priorityRank),
-                style = MaterialTheme.typography.labelSmall,
-                color = FgColor.Slate,
+                text = badgeText,
+                style = katonStyle(KatonFonts.Display, 9.sp, badgeFg),
+                textAlign = TextAlign.Center,
             )
         }
     }
 }
-
-private fun priorityLabel(rank: Int) = when (rank) { 1 -> "⬆ high"; 2 -> "→ medium"; else -> "⬇ low" }
 
 // ══════════════════════════════════════════════════════════════════
 //  OVERLAY SCAFFOLD — kept for other overlay screens that use it
@@ -219,6 +317,3 @@ fun OverlayScaffold(
         )
     }
 }
-
-// Keep the TideLine accessible from other screens in this package
-// (re-exported via import of SketchComponents)
