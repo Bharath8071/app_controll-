@@ -441,14 +441,21 @@ fun KatonHomeScreen(
                 val collapsedHeight = (available * 0.52f).coerceIn(300.dp, 430.dp)
                 val expandedHeight = (available * 0.96f).coerceAtLeast(collapsedHeight)
 
-                val sheetHeight by animateDpAsState(
-                    targetValue = if (sheetExpanded) expandedHeight else collapsedHeight,
+                var sheetDragOffsetPx by remember { mutableFloatStateOf(0f) }
+                var isDraggingSheet by remember { mutableStateOf(false) }
+                val baseSheetHeight = if (sheetExpanded) expandedHeight else collapsedHeight
+                val draggedSheetHeight = with(density) {
+                    (baseSheetHeight - sheetDragOffsetPx.toDp()).coerceIn(collapsedHeight, expandedHeight)
+                }
+                val animatedSheetHeight by animateDpAsState(
+                    targetValue = baseSheetHeight,
                     animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Spring.StiffnessMediumLow,
+                        dampingRatio = 0.88f,
+                        stiffness = 300f,
                     ),
                     label = "sheetHeight",
                 )
+                val sheetHeight = if (isDraggingSheet) draggedSheetHeight else animatedSheetHeight
 
                 val heroHeight = (available - collapsedHeight).coerceAtLeast(210.dp)
 
@@ -565,8 +572,7 @@ fun KatonHomeScreen(
                     }
                 }
 
-                // ── Pull-Up Molded Dashboard Sheet (scrollable inside + clean handle pill only!) ──
-                var dragDelta by remember { mutableFloatStateOf(0f) }
+                // ── Pull-Up Molded Dashboard Sheet (real-time finger drag + silky settle) ──
                 val sheetShape = RoundedCornerShape(topStart = KatonRadius.SheetTop, topEnd = KatonRadius.SheetTop)
                 Column(
                     modifier = Modifier
@@ -581,18 +587,32 @@ fun KatonHomeScreen(
                             shape = sheetShape,
                         )
                 ) {
-                    // Clean molded drag handle bar ONLY (no "pull up for all" text!)
+                    // Clean molded drag handle bar ONLY
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .pointerInput(sheetExpanded) {
+                            .pointerInput(sheetExpanded, collapsedHeight, expandedHeight) {
+                                val thresholdPx = with(density) { 44.dp.toPx() }
                                 detectVerticalDragGestures(
-                                    onDragStart = { dragDelta = 0f },
-                                    onVerticalDrag = { _, dragAmount -> dragDelta += dragAmount },
+                                    onDragStart = {
+                                        isDraggingSheet = true
+                                        sheetDragOffsetPx = 0f
+                                    },
+                                    onVerticalDrag = { _, dragAmount ->
+                                        sheetDragOffsetPx += dragAmount
+                                    },
                                     onDragEnd = {
-                                        if (dragDelta < -30f) sheetExpanded = true
-                                        else if (dragDelta > 30f) sheetExpanded = false
-                                        dragDelta = 0f
+                                        isDraggingSheet = false
+                                        if (!sheetExpanded && sheetDragOffsetPx < -thresholdPx) {
+                                            sheetExpanded = true
+                                        } else if (sheetExpanded && sheetDragOffsetPx > thresholdPx) {
+                                            sheetExpanded = false
+                                        }
+                                        sheetDragOffsetPx = 0f
+                                    },
+                                    onDragCancel = {
+                                        isDraggingSheet = false
+                                        sheetDragOffsetPx = 0f
                                     },
                                 )
                             }
@@ -1390,9 +1410,7 @@ private fun UsageDonutCard(
                         }
                     }
                 } else {
-                    val total = totalMillis.coerceAtLeast(1L).toFloat()
                     slices.forEachIndexed { idx, slice ->
-                        val pct = ((slice.millis * 100f) / total).roundToInt()
                         val dotCol = slicePalette.getOrElse(idx) { colors.purple }
                         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Box(
@@ -1411,7 +1429,11 @@ private fun UsageDonutCard(
                                 modifier = Modifier.weight(1f),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text("$pct%", style = katonStyle(KatonFonts.Display, 12.sp, colors.ink), textAlign = TextAlign.End)
+                            Text(
+                                text = formatTotalMillis(slice.millis),
+                                style = katonStyle(KatonFonts.Display, 12.sp, colors.ink),
+                                textAlign = TextAlign.End,
+                            )
                         }
                     }
                 }

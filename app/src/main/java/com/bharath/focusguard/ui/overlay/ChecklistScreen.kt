@@ -107,13 +107,13 @@ fun ChecklistScreen(
                 ) {
                     Text(
                         text = usedFormatted,
-                        style = katonStyle(KatonFonts.Display, 34.sp, colors.ink, letterSpacing = (-0.5).sp),
+                        style = katonStyle(KatonFonts.Display, 42.sp, colors.ink, letterSpacing = (-0.5).sp),
                         maxLines = 1,
                     )
                     Text(
                         text = "USED TODAY",
                         style = katonStyle(KatonFonts.Ui, 10.sp, colors.orange, FontWeight.Black, letterSpacing = 0.6.sp),
-                        modifier = Modifier.padding(bottom = 5.dp),
+                        modifier = Modifier.padding(bottom = 6.dp),
                         maxLines = 1,
                     )
                 }
