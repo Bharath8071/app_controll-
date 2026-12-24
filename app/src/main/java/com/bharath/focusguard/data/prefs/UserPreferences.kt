@@ -72,6 +72,20 @@ class UserPreferences(private val context: Context) {
         context.dataStore.edit { prefs -> prefs[KATON_DARK_THEME] = dark }
     }
 
+    /** Selected source on the Notes/Checklist tab: "local" or "notion". */
+    val checklistSource: Flow<String> = context.dataStore.data.map { it[CHECKLIST_SOURCE] ?: "local" }
+
+    suspend fun setChecklistSource(source: String) {
+        context.dataStore.edit { prefs -> prefs[CHECKLIST_SOURCE] = source }
+    }
+
+    /** JSON-serialized local nested checklist items (ordered high-to-low priority). */
+    val localChecklistJson: Flow<String> = context.dataStore.data.map { it[LOCAL_CHECKLIST_JSON] ?: "" }
+
+    suspend fun setLocalChecklistJson(json: String) {
+        context.dataStore.edit { prefs -> prefs[LOCAL_CHECKLIST_JSON] = json }
+    }
+
     companion object {
         private val TOKEN = stringPreferencesKey("notion_token")
         private val DATABASE_ID = stringPreferencesKey("notion_database_id")
@@ -79,5 +93,7 @@ class UserPreferences(private val context: Context) {
         private val DISABLED_UNTIL_DATE = stringPreferencesKey("disabled_until_date")
         private val ONBOARDING_STEP = intPreferencesKey("onboarding_step")
         private val KATON_DARK_THEME = booleanPreferencesKey("katon_dark_theme")
+        private val CHECKLIST_SOURCE = stringPreferencesKey("checklist_source")
+        private val LOCAL_CHECKLIST_JSON = stringPreferencesKey("local_checklist_json")
     }
 }

@@ -161,6 +161,21 @@ class MainActivity : ComponentActivity() {
                         onRequestUsage = { PermissionUtils.requestUsageAccess(this@MainActivity) },
                         darkTheme = katonDarkTheme,
                         onToggleTheme = { viewModel.setKatonDarkTheme(!katonDarkTheme) },
+                        checklistSource = viewModel.checklistSource.collectAsState().value,
+                        onSelectChecklistSource = viewModel::setChecklistSource,
+                        localChecklist = viewModel.localChecklist.collectAsState().value,
+                        onAddLocalTask = viewModel::addLocalTask,
+                        onToggleLocalTask = viewModel::toggleLocalTask,
+                        onDeleteLocalTask = viewModel::deleteLocalTask,
+                        onSwapLocalTask = viewModel::swapLocalTask,
+                        onAddLocalSubTask = viewModel::addLocalSubTask,
+                        onToggleLocalSubTask = viewModel::toggleLocalSubTask,
+                        onDeleteLocalSubTask = viewModel::deleteLocalSubTask,
+                        notionTasks = viewModel.notionTasks.collectAsState().value,
+                        isSyncingNotion = viewModel.isSyncingNotion,
+                        onSyncNotionTasks = viewModel::syncNotionTasks,
+                        onToggleNotionTask = viewModel::toggleNotionTask,
+                        onSwapNotionTask = viewModel::swapNotionTask,
                     )
                     if (showEditor) {
                         WindowEditorDialog(
@@ -247,6 +262,21 @@ fun MainScreen(
     onRequestUsage: () -> Unit = {},
     darkTheme: Boolean = false,
     onToggleTheme: () -> Unit = {},
+    checklistSource: String = "local",
+    onSelectChecklistSource: (String) -> Unit = {},
+    localChecklist: List<LocalChecklistItem> = emptyList(),
+    onAddLocalTask: (String) -> Unit = {},
+    onToggleLocalTask: (String) -> Unit = {},
+    onDeleteLocalTask: (String) -> Unit = {},
+    onSwapLocalTask: (Int, Int) -> Unit = { _, _ -> },
+    onAddLocalSubTask: (String, String) -> Unit = { _, _ -> },
+    onToggleLocalSubTask: (String, String) -> Unit = { _, _ -> },
+    onDeleteLocalSubTask: (String, String) -> Unit = { _, _ -> },
+    notionTasks: List<com.bharath.focusguard.data.local.entities.NotionTask> = emptyList(),
+    isSyncingNotion: Boolean = false,
+    onSyncNotionTasks: () -> Unit = {},
+    onToggleNotionTask: (com.bharath.focusguard.data.local.entities.NotionTask) -> Unit = {},
+    onSwapNotionTask: (Int, Int) -> Unit = { _, _ -> },
 ) {
     var showPicker by remember { mutableStateOf(false) }
     var showNotion by remember { mutableStateOf(false) }
@@ -308,7 +338,7 @@ fun MainScreen(
                     com.bharath.focusguard.ui.main.KatonTopBar(
                         colors = katonColors,
                         darkTheme = darkTheme,
-                        subtitle = if (currentTab == 1) "analytics" else "configuration",
+                        subtitle = if (currentTab == 1) "analytics" else "checklist",
                         onToggleTheme = onToggleTheme,
                         onOpenMenu = { scope.launch { drawerState.open() } },
                     )
@@ -385,35 +415,25 @@ fun MainScreen(
                                 return@Column
                             }
                             2 -> {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .padding(top = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
-                                    SketchCard(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        bgColor = FgColor.Paper,
-                                    ) {
-                                        Column(modifier = Modifier.padding(16.dp)) {
-                                            Text(
-                                                "CONFIG",
-                                                style = katonStyle(
-                                                    KatonFonts.Display,
-                                                    16.sp,
-                                                    FgColor.Ink,
-                                                    letterSpacing = 0.6.sp,
-                                                ),
-                                            )
-                                            Spacer(Modifier.height(6.dp))
-                                            Text(
-                                                "Notes & Notion block coming next",
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = FgColor.Slate,
-                                            )
-                                        }
-                                    }
-                                }
+                                NotesChecklistScreen(
+                                    source = checklistSource,
+                                    onSelectSource = onSelectChecklistSource,
+                                    localItems = localChecklist,
+                                    onAddLocal = onAddLocalTask,
+                                    onToggleLocal = onToggleLocalTask,
+                                    onDeleteLocal = onDeleteLocalTask,
+                                    onSwapLocal = onSwapLocalTask,
+                                    onAddLocalSub = onAddLocalSubTask,
+                                    onToggleLocalSub = onToggleLocalSubTask,
+                                    onDeleteLocalSub = onDeleteLocalSubTask,
+                                    notionTasks = notionTasks,
+                                    notionConnected = notionToken.isNotBlank() && notionDatabaseId.isNotBlank(),
+                                    isSyncingNotion = isSyncingNotion,
+                                    onSyncNotion = onSyncNotionTasks,
+                                    onOpenNotionSettings = { showNotion = true },
+                                    onToggleNotion = onToggleNotionTask,
+                                    onSwapNotion = onSwapNotionTask,
+                                )
                                 return@Column
                             }
                         }
