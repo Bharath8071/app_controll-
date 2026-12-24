@@ -75,6 +75,9 @@ class GateActivity : ComponentActivity() {
                         appName  = appName,
                         tasks    = tasks,
                         onToggle = { task, checked ->
+                            tasks = tasks.map {
+                                if (it.notionPageId == task.notionPageId) it.copy(isChecked = checked) else it
+                            }
                             activityScope.launch(Dispatchers.IO) {
                                 db.notionTaskDao().setChecked(task.notionPageId, checked)
                             }

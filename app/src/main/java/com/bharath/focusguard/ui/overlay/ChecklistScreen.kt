@@ -1,5 +1,12 @@
 package com.bharath.focusguard.ui.overlay
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,12 +20,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -138,8 +148,15 @@ fun ChecklistScreen(
                 }
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    tasks.take(3).forEach { task ->
-                        VerdiqtTaskRow(colors = colors, task = task, onToggle = onToggle)
+                    tasks.take(3).forEachIndexed { index, task ->
+                        key(task.notionPageId) {
+                            VerdiqtTaskRow(
+                                colors = colors,
+                                task = task,
+                                index = index,
+                                onToggle = onToggle,
+                            )
+                        }
                     }
                 }
             }
@@ -202,34 +219,74 @@ fun ChecklistScreen(
 private fun VerdiqtTaskRow(
     colors: KatonColors,
     task: NotionTask,
+    index: Int,
     onToggle: (NotionTask, Boolean) -> Unit,
 ) {
-    val badgeBg = when (task.priorityRank) {
-        1 -> colors.errorSoft
-        2 -> colors.amberSoft
-        else -> colors.blueSoft
+    // 1. Staggered slide-up + fade-in entrance (1 -> 2 -> 3), then calm & still
+    val enterProgress = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        delay(index * 110L)
+        enterProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 360, easing = FastOutSlowInEasing),
+        )
     }
-    val badgeFg = when (task.priorityRank) {
-        1 -> colors.error
-        2 -> colors.amberInk
-        else -> colors.blue
+
+    // 2. Smooth press-bounce + animated strike-through sweep + soft dim/tint on check
+    val checkBounce = remember { Animatable(1f) }
+    var initialized by remember { mutableStateOf(false) }
+    LaunchedEffect(task.isChecked) {
+        if (!initialized) {
+            initialized = true
+        } else {
+            checkBounce.snapTo(0.96f)
+            checkBounce.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            )
+        }
     }
-    val badgeText = when (task.priorityRank) {
-        1 -> "HIGH"
-        2 -> "MED"
-        else -> "LOW"
-    }
+
+    val strikeProgress by animateFloatAsState(
+        targetValue = if (task.isChecked) 1f else 0f,
+        animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+        label = "strikeSweep",
+    )
+    val rowBg by animateColorAsState(
+        targetValue = if (task.isChecked) colors.trackEmpty else colors.cardBg,
+        animationSpec = tween(durationMillis = 260, easing = FastOutSlowInEasing),
+        label = "taskRowBg",
+    )
+    val rowBorder by animateColorAsState(
+        targetValue = if (task.isChecked) colors.borderHairline else colors.border.copy(alpha = 0.45f),
+        animationSpec = tween(durationMillis = 260),
+        label = "taskRowBorder",
+    )
+    val titleColor by animateColorAsState(
+        targetValue = if (task.isChecked) colors.subtle else colors.ink,
+        animationSpec = tween(durationMillis = 260),
+        label = "taskTitleColor",
+    )
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .graphicsLayer {
+                alpha = enterProgress.value
+                translationY = (1f - enterProgress.value) * 26f
+                scaleX = checkBounce.value
+                scaleY = checkBounce.value
+            }
             .clip(RoundedCornerShape(10.dp))
-            .background(colors.cardBg, RoundedCornerShape(10.dp))
-            .border(1.2.dp, colors.borderHairline, RoundedCornerShape(10.dp))
+            .background(rowBg, RoundedCornerShape(10.dp))
+            .border(1.2.dp, rowBorder, RoundedCornerShape(10.dp))
             .clickable { onToggle(task, !task.isChecked) }
-            .padding(horizontal = 12.dp, vertical = 11.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SketchCheckbox(
             checked = task.isChecked,
@@ -242,31 +299,28 @@ private fun VerdiqtTaskRow(
             style = katonStyle(
                 family = KatonFonts.Ui,
                 size = 13.sp,
-                color = if (task.isChecked) colors.subtle else colors.ink,
+                color = titleColor,
                 weight = FontWeight.Bold,
                 lineHeight = 18.sp,
-            ).copy(
-                textDecoration = if (task.isChecked) TextDecoration.LineThrough else TextDecoration.None,
             ),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-
-        Box(
             modifier = Modifier
-                .clip(RoundedCornerShape(6.dp))
-                .background(badgeBg, RoundedCornerShape(6.dp))
-                .border(1.dp, badgeFg.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                .padding(horizontal = 7.dp, vertical = 3.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = badgeText,
-                style = katonStyle(KatonFonts.Display, 9.sp, badgeFg),
-                textAlign = TextAlign.Center,
-            )
-        }
+                .weight(1f)
+                .drawWithContent {
+                    drawContent()
+                    if (strikeProgress > 0f) {
+                        val y = size.height * 0.52f
+                        drawLine(
+                            color = colors.subtle,
+                            start = Offset(0f, y),
+                            end = Offset(size.width * strikeProgress, y),
+                            strokeWidth = 1.8.dp.toPx(),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                },
+        )
     }
 }
 
