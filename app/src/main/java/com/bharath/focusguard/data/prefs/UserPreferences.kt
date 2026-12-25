@@ -9,6 +9,80 @@ import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+
+data class LocalChecklistSubItem(
+    val id: String,
+    val text: String,
+    val done: Boolean = false,
+)
+
+data class LocalChecklistItem(
+    val id: String,
+    val text: String,
+    val done: Boolean = false,
+    val subItems: List<LocalChecklistSubItem> = emptyList(),
+)
+
+object LocalChecklistCodec {
+    fun parse(raw: String): List<LocalChecklistItem> {
+        if (raw.isBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val subsArr = obj.optJSONArray("subItems") ?: JSONArray()
+                    val subs = buildList {
+                        for (j in 0 until subsArr.length()) {
+                            val subObj = subsArr.optJSONObject(j) ?: continue
+                            add(
+                                LocalChecklistSubItem(
+                                    id = subObj.optString("id", UUID.randomUUID().toString()),
+                                    text = subObj.optString("text", ""),
+                                    done = subObj.optBoolean("done", false),
+                                )
+                            )
+                        }
+                    }
+                    add(
+                        LocalChecklistItem(
+                            id = obj.optString("id", UUID.randomUUID().toString()),
+                            text = obj.optString("text", ""),
+                            done = obj.optBoolean("done", false),
+                            subItems = subs,
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun serialize(items: List<LocalChecklistItem>): String {
+        val arr = JSONArray()
+        items.forEach { item ->
+            val obj = JSONObject()
+            obj.put("id", item.id)
+            obj.put("text", item.text)
+            obj.put("done", item.done)
+            val subsArr = JSONArray()
+            item.subItems.forEach { sub ->
+                val subObj = JSONObject()
+                subObj.put("id", sub.id)
+                subObj.put("text", sub.text)
+                subObj.put("done", sub.done)
+                subsArr.put(subObj)
+            }
+            obj.put("subItems", subsArr)
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+}
 
 private val Context.dataStore by preferencesDataStore(name = "focusguard_prefs")
 
@@ -75,6 +149,9 @@ class UserPreferences(private val context: Context) {
     /** Selected source on the Notes/Checklist tab: "local" or "notion". */
     val checklistSource: Flow<String> = context.dataStore.data.map { it[CHECKLIST_SOURCE] ?: "local" }
 
+    suspend fun getChecklistSource(): String =
+        context.dataStore.data.first()[CHECKLIST_SOURCE] ?: "local"
+
     suspend fun setChecklistSource(source: String) {
         context.dataStore.edit { prefs -> prefs[CHECKLIST_SOURCE] = source }
     }
@@ -84,6 +161,32 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setLocalChecklistJson(json: String) {
         context.dataStore.edit { prefs -> prefs[LOCAL_CHECKLIST_JSON] = json }
+    }
+
+    /**
+     * Returns the top 3 highest-priority local checklist items for the "Before you open" gate.
+     * Unchecked items are prioritized first in their High -> Low list order.
+     */
+    suspend fun getTopLocalGateTasks(): List<com.bharath.focusguard.data.local.entities.NotionTask> {
+        val items = LocalChecklistCodec.parse(localChecklistJson.first())
+        val ordered = items.sortedBy { it.done }
+        return ordered.take(3).mapIndexed { idx, item ->
+            com.bharath.focusguard.data.local.entities.NotionTask(
+                notionPageId = item.id,
+                title = item.text,
+                isChecked = item.done,
+                lastSyncedAt = 0L,
+                priorityRank = idx + 1,
+            )
+        }
+    }
+
+    suspend fun setLocalTaskChecked(id: String, checked: Boolean) {
+        val current = LocalChecklistCodec.parse(localChecklistJson.first())
+        val updated = current.map { item ->
+            if (item.id == id) item.copy(done = checked) else item
+        }
+        setLocalChecklistJson(LocalChecklistCodec.serialize(updated))
     }
 
     /** Global default max daily usable time (minutes) per app; defaults to 30m. */

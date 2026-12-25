@@ -177,8 +177,11 @@ class OverlayManager(private val context: Context) {
         currentPackage = app.packageName
         val generation = ++overlayGeneration
         scope.launch {
-            // Instant render from local Room cache
-            val cachedTasks = withContext(Dispatchers.IO) { db.notionTaskDao().getTopPriorityOnce() }
+            val source = withContext(Dispatchers.IO) { prefs.getChecklistSource() }
+            val cachedTasks = withContext(Dispatchers.IO) {
+                if (source == "local") prefs.getTopLocalGateTasks()
+                else db.notionTaskDao().getTopPriorityOnce()
+            }
 
             // The flow may have advanced (time picker, hideAll, another overlay)
             // while the task cache was loading. Never attach this stale checklist.
@@ -188,13 +191,15 @@ class OverlayManager(private val context: Context) {
                 KatonTheme {
                     var current by remember { mutableStateOf(cachedTasks) }
 
-                    // Asynchronous Notion background sync updates tasks live
-                    LaunchedEffect(Unit) {
-                        withContext(Dispatchers.IO) {
-                            syncNotionInBackground()
-                            val updated = db.notionTaskDao().getTopPriorityOnce()
-                            withContext(Dispatchers.Main) {
-                                current = updated
+                    // Asynchronous Notion background sync updates tasks live when Notion mode is active
+                    LaunchedEffect(source) {
+                        if (source == "notion") {
+                            withContext(Dispatchers.IO) {
+                                syncNotionInBackground()
+                                val updated = db.notionTaskDao().getTopPriorityOnce()
+                                withContext(Dispatchers.Main) {
+                                    current = updated
+                                }
                             }
                         }
                     }
@@ -206,7 +211,15 @@ class OverlayManager(private val context: Context) {
                             current = current.map {
                                 if (it.notionPageId == task.notionPageId) it.copy(isChecked = checked) else it
                             }
-                            scope.launch { persistTaskCheck(task, checked) }
+                            scope.launch {
+                                if (source == "local") {
+                                    withContext(Dispatchers.IO) {
+                                        prefs.setLocalTaskChecked(task.notionPageId, checked)
+                                    }
+                                } else {
+                                    persistTaskCheck(task, checked)
+                                }
+                            }
                         },
                         onContinue = { showTimePicker(app, minutesLeft, onSessionPicked) },
                         onGoHome = { goHome() },

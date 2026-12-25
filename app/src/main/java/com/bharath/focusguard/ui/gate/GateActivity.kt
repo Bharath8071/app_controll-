@@ -39,42 +39,54 @@ class GateActivity : ComponentActivity() {
         val appName     = intent.getStringExtra(FocusGuardAccessibilityService.EXTRA_APP_NAME) ?: pkg
 
         val db = AppDatabase.getInstance(applicationContext)
+        val prefs = com.bharath.focusguard.data.prefs.UserPreferences(applicationContext)
 
         setContent {
             SketchTheme {
                 var showPicker by remember { mutableStateOf(false) }
                 var tasks by remember { mutableStateOf<List<NotionTask>>(emptyList()) }
+                var source by remember { mutableStateOf("local") }
                 var dailyBudget by remember { mutableIntStateOf(0) }
                 var usedToday by remember { mutableIntStateOf(0) }
 
-                // Load cached Notion tasks & today's usage on IO, then refresh from network
+                // Load top-3 tasks based on Notes tab toggle (Local vs Notion) & today's usage
                 LaunchedEffect(Unit) {
-                    val (cached, budget, used) = withContext(Dispatchers.IO) {
-                        val list = db.notionTaskDao().getTopPriorityOnce()
+                    val (activeSource, cached, budget, used) = withContext(Dispatchers.IO) {
+                        val src = prefs.getChecklistSource()
+                        val list = if (src == "local") {
+                            prefs.getTopLocalGateTasks()
+                        } else {
+                            db.notionTaskDao().getTopPriorityOnce()
+                        }
                         val monitored = db.monitoredAppDao().getByPackage(pkg)
                         val b = monitored?.dailyBudgetMinutes ?: 0
                         val u = (b - minutesLeft).coerceAtLeast(0)
-                        Triple(list, b, u)
+                        listOf(src, list, b, u)
                     }
-                    tasks = cached
-                    dailyBudget = budget
-                    usedToday = used
-                    // Background Notion sync (best-effort)
-                    withContext(Dispatchers.IO) {
-                        try {
-                            val prefs = com.bharath.focusguard.data.prefs.UserPreferences(applicationContext)
-                            val token = prefs.getToken()
-                            val dbId  = prefs.getDatabaseId()
-                            if (token.isNotBlank() && dbId.isNotBlank()) {
-                                com.bharath.focusguard.data.remote.NotionRepository(
-                                    api = com.bharath.focusguard.data.remote.NotionClient.create(token),
-                                    dao = db.notionTaskDao(),
-                                    databaseId = dbId
-                                ).syncTasksFromNotion()
-                                val updated = db.notionTaskDao().getTopPriorityOnce()
-                                withContext(Dispatchers.Main) { tasks = updated }
-                            }
-                        } catch (_: Exception) {}
+                    @Suppress("UNCHECKED_CAST")
+                    val cachedList = cached as List<NotionTask>
+                    source = activeSource as String
+                    tasks = cachedList
+                    dailyBudget = budget as Int
+                    usedToday = used as Int
+
+                    // Background Notion sync (best-effort) when Notion mode is selected
+                    if (source == "notion") {
+                        withContext(Dispatchers.IO) {
+                            try {
+                                val token = prefs.getToken()
+                                val dbId  = prefs.getDatabaseId()
+                                if (token.isNotBlank() && dbId.isNotBlank()) {
+                                    com.bharath.focusguard.data.remote.NotionRepository(
+                                        api = com.bharath.focusguard.data.remote.NotionClient.create(token),
+                                        dao = db.notionTaskDao(),
+                                        databaseId = dbId
+                                    ).syncTasksFromNotion()
+                                    val updated = db.notionTaskDao().getTopPriorityOnce()
+                                    withContext(Dispatchers.Main) { tasks = updated }
+                                }
+                            } catch (_: Exception) {}
+                        }
                     }
                 }
 
@@ -87,7 +99,11 @@ class GateActivity : ComponentActivity() {
                                 if (it.notionPageId == task.notionPageId) it.copy(isChecked = checked) else it
                             }
                             activityScope.launch(Dispatchers.IO) {
-                                db.notionTaskDao().setChecked(task.notionPageId, checked)
+                                if (source == "local") {
+                                    prefs.setLocalTaskChecked(task.notionPageId, checked)
+                                } else {
+                                    db.notionTaskDao().setChecked(task.notionPageId, checked)
+                                }
                             }
                         },
                         onContinue = { showPicker = true },

@@ -23,21 +23,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
-import org.json.JSONArray
-import org.json.JSONObject
 
-data class LocalChecklistSubItem(
-    val id: String,
-    val text: String,
-    val done: Boolean = false,
-)
-
-data class LocalChecklistItem(
-    val id: String,
-    val text: String,
-    val done: Boolean = false,
-    val subItems: List<LocalChecklistSubItem> = emptyList(),
-)
+typealias LocalChecklistSubItem = com.bharath.focusguard.data.prefs.LocalChecklistSubItem
+typealias LocalChecklistItem = com.bharath.focusguard.data.prefs.LocalChecklistItem
 
 data class MonitoredAppUi(
     val app: MonitoredApp,
@@ -225,7 +213,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val localChecklist: StateFlow<List<LocalChecklistItem>> =
         prefs.localChecklistJson
-            .map { parseLocalChecklist(it) }
+            .map { com.bharath.focusguard.data.prefs.LocalChecklistCodec.parse(it) }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val notionTasks: StateFlow<List<com.bharath.focusguard.data.local.entities.NotionTask>> =
@@ -368,66 +356,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun updateLocalList(transform: (List<LocalChecklistItem>) -> List<LocalChecklistItem>) {
         viewModelScope.launch {
-            val current = parseLocalChecklist(prefs.localChecklistJson.first())
+            val current = com.bharath.focusguard.data.prefs.LocalChecklistCodec.parse(prefs.localChecklistJson.first())
             val next = transform(current)
-            prefs.setLocalChecklistJson(serializeLocalChecklist(next))
+            prefs.setLocalChecklistJson(com.bharath.focusguard.data.prefs.LocalChecklistCodec.serialize(next))
         }
-    }
-
-    private fun parseLocalChecklist(raw: String): List<LocalChecklistItem> {
-        if (raw.isBlank()) return emptyList()
-        return try {
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val obj = arr.optJSONObject(i) ?: continue
-                    val subsArr = obj.optJSONArray("subItems") ?: JSONArray()
-                    val subs = buildList {
-                        for (j in 0 until subsArr.length()) {
-                            val subObj = subsArr.optJSONObject(j) ?: continue
-                            add(
-                                LocalChecklistSubItem(
-                                    id = subObj.optString("id", UUID.randomUUID().toString()),
-                                    text = subObj.optString("text", ""),
-                                    done = subObj.optBoolean("done", false),
-                                )
-                            )
-                        }
-                    }
-                    add(
-                        LocalChecklistItem(
-                            id = obj.optString("id", UUID.randomUUID().toString()),
-                            text = obj.optString("text", ""),
-                            done = obj.optBoolean("done", false),
-                            subItems = subs,
-                        )
-                    )
-                }
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
-    }
-
-    private fun serializeLocalChecklist(items: List<LocalChecklistItem>): String {
-        val arr = JSONArray()
-        items.forEach { item ->
-            val obj = JSONObject()
-            obj.put("id", item.id)
-            obj.put("text", item.text)
-            obj.put("done", item.done)
-            val subsArr = JSONArray()
-            item.subItems.forEach { sub ->
-                val subObj = JSONObject()
-                subObj.put("id", sub.id)
-                subObj.put("text", sub.text)
-                subObj.put("done", sub.done)
-                subsArr.put(subObj)
-            }
-            obj.put("subItems", subsArr)
-            arr.put(obj)
-        }
-        return arr.toString()
     }
 
     private fun today(): String =
