@@ -288,9 +288,21 @@ fun MainScreen(
     var editingApp by remember { mutableStateOf<MonitoredApp?>(null) }
 
     // Real package names are ugly (com.instagram.android would show as
-    // "android" with substringAfterLast); use the monitored app label.
-    val appLabels = remember(apps) {
-        apps.associate { it.app.packageName to it.app.displayName }
+    // "android" with substringAfterLast); resolve labels from monitored apps + PackageManager.
+    val appLabels = remember(apps, realWeekly) {
+        val map = mutableMapOf<String, String>()
+        apps.forEach { map[it.app.packageName] = it.app.displayName }
+        realWeekly.forEach { row ->
+            if (row.packageName !in map) {
+                val label = try {
+                    packageManager.getApplicationLabel(
+                        packageManager.getApplicationInfo(row.packageName, 0)
+                    ).toString()
+                } catch (_: Exception) { null }
+                if (!label.isNullOrBlank()) map[row.packageName] = label
+            }
+        }
+        map
     }
 
     val totalBudget = apps.sumOf { it.app.dailyBudgetMinutes }

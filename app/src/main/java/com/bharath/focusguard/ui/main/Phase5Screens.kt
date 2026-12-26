@@ -243,7 +243,12 @@ fun AnalyticsScreen(
 
     // The chart always shows the last 7 days. Tapping a bar selects that day
     // and updates the per-app breakdown below; the default is today.
+    var lastToday by remember { mutableStateOf(today) }
     var selectedDay by remember { mutableStateOf(today) }
+    if (today != lastToday) {
+        if (selectedDay == lastToday) selectedDay = today
+        lastToday = today
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),

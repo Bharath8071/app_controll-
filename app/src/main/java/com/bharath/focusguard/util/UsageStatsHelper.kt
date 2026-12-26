@@ -2,6 +2,8 @@ package com.bharath.focusguard.util
 
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -32,35 +34,59 @@ object UsageStatsHelper {
     }
 
     /**
-     * Same 7-day window, but split into calendar days and mapped to epoch days
-     * so it can feed the analytics bar chart. Returns an empty list when the
-     * Usage Access permission is missing.
+     * Queries the last 7 local calendar days (midnight-to-midnight, and up to now
+     * for today) using exact range aggregation so usage never shifts across
+     * Android's INTERVAL_DAILY bucket boundaries.
+     * Excludes system/background apps and FocusGuard itself.
      */
-    fun queryLast7DaysPerDay(context: Context, packages: Set<String>): List<DayUsage> {
-        if (packages.isEmpty() || !PermissionUtils.hasUsageAccess(context)) return emptyList()
+    fun queryLast7DaysPerDay(context: Context, packages: Set<String> = emptySet()): List<DayUsage> {
+        if (!PermissionUtils.hasUsageAccess(context)) return emptyList()
         return try {
             val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyList()
+            val pm = context.packageManager
+            val selfPkg = context.packageName
             val zone = ZoneId.systemDefault()
             val today = LocalDate.now(zone)
-            val firstDay = today.minusDays(6)
-            val start = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
-            val end = System.currentTimeMillis()
-            val stats = usm.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, start, end) ?: return emptyList()
+            val now = System.currentTimeMillis()
+            val userAppCache = mutableMapOf<String, Boolean>()
+            val result = mutableListOf<DayUsage>()
 
-            // A device can return more than one bucket for a day (timezone
-            // changes, reboots), so sum everything that maps to the same date.
-            val totals = mutableMapOf<Pair<Long, String>, Long>()
-            for (s in stats) {
-                if (s.packageName !in packages || s.totalTimeInForeground <= 0L) continue
-                val day = Instant.ofEpochMilli(s.firstTimeStamp).atZone(zone).toLocalDate()
-                if (day.isBefore(firstDay) || day.isAfter(today)) continue
-                val key = day.toEpochDay() to s.packageName
-                totals[key] = (totals[key] ?: 0L) + s.totalTimeInForeground
+            for (offset in 6 downTo 0) {
+                val day = today.minusDays(offset.toLong())
+                val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                val end = if (offset == 0) now else day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                if (end <= start) continue
+
+                val stats = usm.queryAndAggregateUsageStats(start, end) ?: continue
+                val epochDay = day.toEpochDay()
+                val byPkg = mutableMapOf<String, Long>()
+                for (s in stats.values) {
+                    val pkg = s.packageName
+                    if (s.totalTimeInForeground < 60_000L) continue
+                    val include = userAppCache.getOrPut(pkg) { isUserFacingApp(pm, pkg, selfPkg) }
+                    if (!include) continue
+                    byPkg[pkg] = (byPkg[pkg] ?: 0L) + s.totalTimeInForeground
+                }
+                for ((pkg, millis) in byPkg) {
+                    val mins = (millis / 60_000L).toInt()
+                    if (mins > 0) result += DayUsage(epochDay, pkg, mins)
+                }
             }
-            totals.map { (key, millis) ->
-                DayUsage(key.first, key.second, (millis / 60_000L).toInt())
-            }.filter { it.minutes > 0 }
+            result
         } catch (_: Exception) { emptyList() }
+    }
+
+    private fun isUserFacingApp(pm: PackageManager, pkg: String, selfPkg: String): Boolean {
+        if (pkg == selfPkg || pkg == "com.android.settings") return false
+        return try {
+            if (pm.getLaunchIntentForPackage(pkg) == null) return false
+            val info = pm.getApplicationInfo(pkg, 0)
+            val isSystem = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+            val isUpdatedSystem = (info.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            !isSystem || isUpdatedSystem
+        } catch (_: Exception) {
+            false
+        }
     }
 
     /** One slice in the Home "Total time on phone" pie chart. */
@@ -83,9 +109,10 @@ object UsageStatsHelper {
             val end = System.currentTimeMillis()
             if (end <= start) return emptyList()
             val stats = usm.queryAndAggregateUsageStats(start, end) ?: return emptyList()
+            val pm = context.packageManager
             val selfPkg = context.packageName
             stats.values
-                .filter { it.totalTimeInForeground >= 60_000L && it.packageName != selfPkg }
+                .filter { it.totalTimeInForeground >= 60_000L && isUserFacingApp(pm, it.packageName, selfPkg) }
                 .groupBy { it.packageName }
                 .map { (pkg, entries) -> pkg to entries.sumOf { it.totalTimeInForeground } }
                 .sortedByDescending { it.second }
