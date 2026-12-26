@@ -1,6 +1,7 @@
 package com.bharath.focusguard.ui.main
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -15,9 +16,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -454,6 +457,14 @@ fun AnalyticsScreen(
             }
         } else {
             items(byApp) { (pkg, mins) ->
+                val pm = LocalContext.current.packageManager
+                val iconBitmap = remember(pkg) {
+                    try {
+                        drawableToBitmap(pm.getApplicationIcon(pkg))
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -462,6 +473,16 @@ fun AnalyticsScreen(
                         .padding(10.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (iconBitmap != null) {
+                            Image(
+                                bitmap = iconBitmap.asImageBitmap(),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(RoundedCornerShape(7.dp)),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                        }
                         Text(
                             appLabels[pkg] ?: shortAppName(pkg),
                             modifier = Modifier.weight(1f),
