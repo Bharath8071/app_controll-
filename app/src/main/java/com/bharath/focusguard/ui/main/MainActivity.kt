@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
                         streak = viewModel.streakDays.collectAsState().value,
                         weekly = viewModel.weeklyAppMinutes,
                         realWeekly = viewModel.weeklyRealUsage,
-                        budgetPerDay = apps.sumOf { it.app.dailyBudgetMinutes },
+                        budgetPerDay = viewModel.defaultDailyBudgetMinutes.collectAsState().value,
                         onToggleWindow = { viewModel.saveWindow(it) },
                         onDeleteWindow = { viewModel.deleteWindow(it) },
                         onAddWindow = { showEditor = true },
