@@ -1,5 +1,6 @@
 package com.bharath.focusguard.util
 
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
@@ -35,45 +36,120 @@ object UsageStatsHelper {
 
     /**
      * Queries the last 7 local calendar days (midnight-to-midnight, and up to now
-     * for today) using exact range aggregation so usage never shifts across
-     * Android's INTERVAL_DAILY bucket boundaries.
+     * for today) using exact UsageEvents (foreground/background/screen-off),
+     * matching Android Digital Wellbeing instead of overlapping UsageStats buckets.
      * Excludes system/background apps and FocusGuard itself.
      */
     fun queryLast7DaysPerDay(context: Context, packages: Set<String> = emptySet()): List<DayUsage> {
         if (!PermissionUtils.hasUsageAccess(context)) return emptyList()
+        val totals = queryEventsPerDayMillis(context, daysCount = 7)
+        return totals.mapNotNull { (key, millis) ->
+            val mins = (millis / 60_000L).toInt()
+            if (mins > 0) DayUsage(key.first, key.second, mins) else null
+        }
+    }
+
+    /**
+     * Exact event-based foreground millis per `(epochDay, packageName)` over the
+     * last [daysCount] local calendar days, sliced cleanly at local midnight and
+     * closed on background, screen-off (16), keyguard (17), or shutdown (26).
+     */
+    private fun queryEventsPerDayMillis(
+        context: Context,
+        daysCount: Int,
+    ): Map<Pair<Long, String>, Long> {
         return try {
-            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyList()
+            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyMap()
             val pm = context.packageManager
             val selfPkg = context.packageName
             val zone = ZoneId.systemDefault()
             val today = LocalDate.now(zone)
+            val firstDay = today.minusDays((daysCount - 1).coerceAtLeast(0).toLong())
+            val firstDayStart = firstDay.atStartOfDay(zone).toInstant().toEpochMilli()
             val now = System.currentTimeMillis()
+            if (now <= firstDayStart) return emptyMap()
+
+            // Look back 6h before firstDayStart so sessions already open at midnight are captured.
+            val lookbackStart = firstDayStart - TimeUnit.HOURS.toMillis(6)
+            val events = usm.queryEvents(lookbackStart, now) ?: return emptyMap()
+
             val userAppCache = mutableMapOf<String, Boolean>()
-            val result = mutableListOf<DayUsage>()
+            val totals = mutableMapOf<Pair<Long, String>, Long>()
 
-            for (offset in 6 downTo 0) {
-                val day = today.minusDays(offset.toLong())
-                val start = day.atStartOfDay(zone).toInstant().toEpochMilli()
-                val end = if (offset == 0) now else day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                if (end <= start) continue
+            fun recordInterval(pkg: String, rawStart: Long, rawEnd: Long) {
+                val start = maxOf(rawStart, firstDayStart)
+                val end = minOf(rawEnd, now)
+                if (end <= start) return
+                val include = userAppCache.getOrPut(pkg) { isUserFacingApp(pm, pkg, selfPkg) }
+                if (!include) return
 
-                val stats = usm.queryAndAggregateUsageStats(start, end) ?: continue
-                val epochDay = day.toEpochDay()
-                val byPkg = mutableMapOf<String, Long>()
-                for (s in stats.values) {
-                    val pkg = s.packageName
-                    if (s.totalTimeInForeground < 60_000L) continue
-                    val include = userAppCache.getOrPut(pkg) { isUserFacingApp(pm, pkg, selfPkg) }
-                    if (!include) continue
-                    byPkg[pkg] = (byPkg[pkg] ?: 0L) + s.totalTimeInForeground
-                }
-                for ((pkg, millis) in byPkg) {
-                    val mins = (millis / 60_000L).toInt()
-                    if (mins > 0) result += DayUsage(epochDay, pkg, mins)
+                var day = Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
+                val endDay = Instant.ofEpochMilli(end - 1L).atZone(zone).toLocalDate()
+                while (!day.isAfter(endDay)) {
+                    val dayStart = day.atStartOfDay(zone).toInstant().toEpochMilli()
+                    val dayEnd = day.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                    val segStart = maxOf(start, dayStart)
+                    val segEnd = minOf(end, dayEnd)
+                    if (segEnd > segStart) {
+                        val key = day.toEpochDay() to pkg
+                        totals[key] = (totals[key] ?: 0L) + (segEnd - segStart)
+                    }
+                    day = day.plusDays(1)
                 }
             }
-            result
-        } catch (_: Exception) { emptyList() }
+
+            var activePkg: String? = null
+            var activeStart = 0L
+            val ev = UsageEvents.Event()
+
+            @Suppress("DEPRECATION")
+            val fgEvent = UsageEvents.Event.MOVE_TO_FOREGROUND
+            @Suppress("DEPRECATION")
+            val bgEvent = UsageEvents.Event.MOVE_TO_BACKGROUND
+
+            while (events.hasNextEvent()) {
+                events.getNextEvent(ev)
+                val t = ev.timeStamp
+                when (ev.eventType) {
+                    fgEvent -> {
+                        val prev = activePkg
+                        if (prev != null && prev != ev.packageName) {
+                            recordInterval(prev, activeStart, t)
+                            activePkg = ev.packageName
+                            activeStart = t
+                        } else if (prev == null) {
+                            activePkg = ev.packageName
+                            activeStart = t
+                        }
+                    }
+                    bgEvent -> {
+                        if (activePkg == ev.packageName) {
+                            recordInterval(ev.packageName, activeStart, t)
+                            activePkg = null
+                        }
+                    }
+                    16, // SCREEN_NON_INTERACTIVE
+                    17, // KEYGUARD_SHOWN
+                    26  // DEVICE_SHUTDOWN
+                    -> {
+                        val prev = activePkg
+                        if (prev != null) {
+                            recordInterval(prev, activeStart, t)
+                            activePkg = null
+                        }
+                    }
+                }
+            }
+
+            val remaining = activePkg
+            if (remaining != null) {
+                recordInterval(remaining, activeStart, now)
+            }
+
+            totals
+        } catch (_: Exception) {
+            emptyMap()
+        }
     }
 
     private fun isUserFacingApp(pm: PackageManager, pkg: String, selfPkg: String): Boolean {
@@ -98,27 +174,16 @@ object UsageStatsHelper {
 
     /**
      * Real phone-wide usage across user-facing apps for today (midnight to now).
+     * Uses the same exact UsageEvents calculation as Analytics so Home & Stats match.
      * Returns an empty list if Usage Access permission is not granted.
      */
     fun queryTodayAllApps(context: Context): List<Pair<String, Long>> {
         if (!PermissionUtils.hasUsageAccess(context)) return emptyList()
-        return try {
-            val usm = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptyList()
-            val zone = ZoneId.systemDefault()
-            val start = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
-            val end = System.currentTimeMillis()
-            if (end <= start) return emptyList()
-            val stats = usm.queryAndAggregateUsageStats(start, end) ?: return emptyList()
-            val pm = context.packageManager
-            val selfPkg = context.packageName
-            stats.values
-                .filter { it.totalTimeInForeground >= 60_000L && isUserFacingApp(pm, it.packageName, selfPkg) }
-                .groupBy { it.packageName }
-                .map { (pkg, entries) -> pkg to entries.sumOf { it.totalTimeInForeground } }
-                .sortedByDescending { it.second }
-        } catch (_: Exception) {
-            emptyList()
-        }
+        val totals = queryEventsPerDayMillis(context, daysCount = 1)
+        return totals
+            .filter { it.value >= 60_000L }
+            .map { (key, millis) -> key.second to millis }
+            .sortedByDescending { it.second }
     }
 
     /**
