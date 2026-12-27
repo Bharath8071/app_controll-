@@ -98,8 +98,8 @@ object UsageStatsHelper {
                 }
             }
 
-            var activePkg: String? = null
-            var activeStart = 0L
+            val openClasses = mutableMapOf<String, MutableSet<String>>()
+            val pkgStart = mutableMapOf<String, Long>()
             val ev = UsageEvents.Event()
 
             @Suppress("DEPRECATION")
@@ -107,44 +107,53 @@ object UsageStatsHelper {
             @Suppress("DEPRECATION")
             val bgEvent = UsageEvents.Event.MOVE_TO_BACKGROUND
 
+            fun closePkg(pkg: String, t: Long) {
+                openClasses.remove(pkg)
+                val start = pkgStart.remove(pkg) ?: return
+                recordInterval(pkg, start, t)
+            }
+
+            fun closeAll(t: Long) {
+                val open = pkgStart.keys.toList()
+                for (p in open) closePkg(p, t)
+                openClasses.clear()
+            }
+
+            fun isTransientSystemOverlay(pkg: String): Boolean =
+                pkg == "com.android.systemui" ||
+                    pkg == "com.android.permissioncontroller" ||
+                    pkg == "com.google.android.permissioncontroller"
+
             while (events.hasNextEvent()) {
                 events.getNextEvent(ev)
                 val t = ev.timeStamp
+                val pkg = ev.packageName ?: continue
+                val cls = ev.className ?: ""
                 when (ev.eventType) {
                     fgEvent -> {
-                        val prev = activePkg
-                        if (prev != null && prev != ev.packageName) {
-                            recordInterval(prev, activeStart, t)
-                            activePkg = ev.packageName
-                            activeStart = t
-                        } else if (prev == null) {
-                            activePkg = ev.packageName
-                            activeStart = t
-                        }
+                        if (isTransientSystemOverlay(pkg)) continue
+                        val others = pkgStart.keys.filter { it != pkg }
+                        for (other in others) closePkg(other, t)
+                        openClasses.getOrPut(pkg) { mutableSetOf() }.add(cls)
+                        pkgStart.putIfAbsent(pkg, t)
                     }
                     bgEvent -> {
-                        if (activePkg == ev.packageName) {
-                            recordInterval(ev.packageName, activeStart, t)
-                            activePkg = null
+                        val classes = openClasses[pkg]
+                        if (classes != null) {
+                            classes.remove(cls)
+                            if (classes.isEmpty()) {
+                                closePkg(pkg, t)
+                            }
                         }
                     }
                     16, // SCREEN_NON_INTERACTIVE
                     17, // KEYGUARD_SHOWN
                     26  // DEVICE_SHUTDOWN
-                    -> {
-                        val prev = activePkg
-                        if (prev != null) {
-                            recordInterval(prev, activeStart, t)
-                            activePkg = null
-                        }
-                    }
+                    -> closeAll(t)
                 }
             }
 
-            val remaining = activePkg
-            if (remaining != null) {
-                recordInterval(remaining, activeStart, now)
-            }
+            closeAll(now)
 
             totals
         } catch (_: Exception) {
