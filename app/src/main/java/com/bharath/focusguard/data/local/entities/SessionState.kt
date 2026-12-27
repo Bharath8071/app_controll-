@@ -16,5 +16,6 @@ data class SessionState(
     val sessionLengthMinutes: Int,
     val sessionExpiresAtMillis: Long = sessionStartTimeMillis + (sessionLengthMinutes.toLong() * 60_000L),
     val lastResumedAtMillis: Long = sessionStartTimeMillis,
-    val isActive: Boolean = true
+    val isActive: Boolean = true,
+    val elapsedForegroundMs: Long = 0L
 )

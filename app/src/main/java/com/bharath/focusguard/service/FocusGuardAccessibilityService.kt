@@ -37,11 +37,16 @@ import kotlin.math.ceil
 data class ActiveSessionInfo(
     val packageName: String,
     val sessionLengthMinutes: Int,
-    val sessionExpiresAtMillis: Long,
+    val targetForegroundMs: Long = sessionLengthMinutes * 60_000L,
+    var elapsedForegroundMs: Long = 0L,
+    var minutesDeducted: Int = 0,
     val isEmergency: Boolean = false,
     var hasNotifiedClosingWarning: Boolean = false,
     val notifiedEmergencyMinutes: MutableSet<Int> = mutableSetOf()
-)
+) {
+    val remainingForegroundMs: Long
+        get() = (targetForegroundMs - elapsedForegroundMs).coerceAtLeast(0L)
+}
 
 /**
  * FocusGuard Core Engine.
@@ -318,12 +323,16 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 val now = System.currentTimeMillis()
                 val activeList = db.sessionStateDao().getAllActive()
                 for (s in activeList) {
-                    if (now < s.sessionExpiresAtMillis) {
-                        val alreadyPastWarning = (s.sessionExpiresAtMillis - now <= 30_000L)
+                    val targetMs = s.sessionLengthMinutes * 60_000L
+                    if (s.elapsedForegroundMs < targetMs) {
+                        val remainingMs = targetMs - s.elapsedForegroundMs
+                        val alreadyPastWarning = remainingMs <= 30_000L
                         activeSessionMap[s.packageName] = ActiveSessionInfo(
                             packageName = s.packageName,
                             sessionLengthMinutes = s.sessionLengthMinutes,
-                            sessionExpiresAtMillis = s.sessionExpiresAtMillis,
+                            targetForegroundMs = targetMs,
+                            elapsedForegroundMs = s.elapsedForegroundMs,
+                            minutesDeducted = (s.elapsedForegroundMs / 60_000L).toInt(),
                             isEmergency = false,
                             hasNotifiedClosingWarning = alreadyPastWarning
                         )
@@ -590,14 +599,17 @@ class FocusGuardAccessibilityService : AccessibilityService() {
 
         // â”€â”€ 1. Check if there's an ACTIVE, unexpired session window â”€â”€
         val session = db.sessionStateDao().getActive(pkg)
-        if (session != null && now < session.sessionExpiresAtMillis) {
+        val sessionTargetMs = (session?.sessionLengthMinutes ?: 0) * 60_000L
+        if (session != null && session.elapsedForegroundMs < sessionTargetMs) {
             // App is unlocked for this session window! Hide overlay and let user use it.
             // BUG-S3 fix: Use putIfAbsent to atomically set only if absent, preventing
             // a concurrent coroutine from re-adding an already-expired session entry.
             activeSessionMap.putIfAbsent(pkg, ActiveSessionInfo(
                 packageName = pkg,
                 sessionLengthMinutes = session.sessionLengthMinutes,
-                sessionExpiresAtMillis = session.sessionExpiresAtMillis,
+                targetForegroundMs = sessionTargetMs,
+                elapsedForegroundMs = session.elapsedForegroundMs,
+                minutesDeducted = (session.elapsedForegroundMs / 60_000L).toInt(),
                 isEmergency = false
             ))
             withContext(Dispatchers.Main) {
@@ -676,24 +688,19 @@ class FocusGuardAccessibilityService : AccessibilityService() {
             val expiresAt = now + (minutes * 60_000L)
             val today     = todayDateString()
 
-            // Deduct chosen minutes from today's budget immediately
+            // Ensure today's usage row exists, but do NOT deduct all minutes upfront;
+            // actual foreground minutes are deducted as the user uses the app.
             ensureUsageRow(pkg, today)
-            db.dailyUsageDao().addMinutes(pkg, today, minutes)
-
-            // Phase 5: stats writes (AppDaily + DailySummary)
-            try {
-                val day = java.time.LocalDate.now().toEpochDay()
-                val inserted = db.appDailyDao().addMinutes(day, pkg, minutes)
-                if (inserted == 0) db.appDailyDao().insertIgnore(com.bharath.focusguard.data.local.entities.AppDaily(day, pkg, minutes))
-                val s = db.dailySummaryDao().get(day)
-                db.dailySummaryDao().upsert((s ?: com.bharath.focusguard.data.local.entities.DailySummary(dateEpochDay = day))
-                    .copy(usedMinutes = (s?.usedMinutes ?: 0) + minutes,
-                        budgetMinutes = (s?.budgetMinutes ?: 0),
-                        emergencyPassUsed = (s?.emergencyPassUsed ?: false) || isEmergency))
-                // Phase 4: budget-low fires once when exactly 5 left
-                val left = monitored.dailyBudgetMinutes - ((db.dailyUsageDao().get(pkg, today)?.minutesUsedToday) ?: 0)
-                if (left == 5) NotificationHelper.showBudgetLow(applicationContext, monitored.displayName, pkg)
-            } catch (_: Exception) {}
+            if (isEmergency) {
+                try {
+                    val day = java.time.LocalDate.now().toEpochDay()
+                    val s = db.dailySummaryDao().get(day)
+                    db.dailySummaryDao().upsert(
+                        (s ?: com.bharath.focusguard.data.local.entities.DailySummary(dateEpochDay = day))
+                            .copy(emergencyPassUsed = true)
+                    )
+                } catch (_: Exception) {}
+            }
 
             // Persist session window
             db.sessionStateDao().upsert(
@@ -703,15 +710,18 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                     sessionLengthMinutes   = minutes,
                     sessionExpiresAtMillis = expiresAt,
                     lastResumedAtMillis    = now,
-                    isActive               = true
+                    isActive               = true,
+                    elapsedForegroundMs    = 0L
                 )
             )
 
-            // Register in in-memory 1-second active ticker with notification tracking
+            // Register in in-memory 1-second active ticker with foreground-only tracking
             activeSessionMap[pkg] = ActiveSessionInfo(
                 packageName            = pkg,
                 sessionLengthMinutes   = minutes,
-                sessionExpiresAtMillis = expiresAt,
+                targetForegroundMs     = minutes * 60_000L,
+                elapsedForegroundMs    = 0L,
+                minutesDeducted        = 0,
                 isEmergency            = isEmergency
             )
 
@@ -719,10 +729,8 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                 // Remove overlay so user can use the app
                 overlayManager.hideAll()
 
-                // Display exact closing time
-                val closeStr = fmtTime(expiresAt)
-                val prefix = if (isEmergency) "âš¡ Emergency Pass:" else ""
-                showToast("$prefix ${monitored.displayName} unlocked until $closeStr")
+                val prefix = if (isEmergency) "⚡ Emergency Pass:" else ""
+                showToast("$prefix ${monitored.displayName} unlocked for ${minutes}m")
                 com.bharath.focusguard.widget.FocusGuardWidgetProvider.refreshAll(applicationContext)
             }
         }
@@ -766,32 +774,77 @@ class FocusGuardAccessibilityService : AccessibilityService() {
         }
 
         val expiredPackages = mutableListOf<String>()
+        val livePkg = getLiveForegroundPackage()
+        val powerMgr = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        val screenInteractive = powerMgr?.isInteractive != false
 
         for ((pkg, session) in activeSessionMap) {
-            val remainingMillis = session.sessionExpiresAtMillis - now
-            if (remainingMillis <= 0) {
-                expiredPackages.add(pkg)
-                continue
-            }
+            if (!screenInteractive || livePkg != pkg) continue
 
-            // â”€â”€ Sub-function 1: 30-second closing warning notification â”€â”€
-            if (!session.isEmergency) {
-                if (remainingMillis <= 30_000L && !session.hasNotifiedClosingWarning) {
-                    session.hasNotifiedClosingWarning = true
-                    serviceScope.launch {
-                        val monitored = db.monitoredAppDao().getByPackage(pkg)
-                        if (monitored != null) {
-                            NotificationHelper.showClosingWarningNotification(
-                                context = applicationContext,
-                                appName = monitored.displayName,
-                                packageName = pkg
+            session.elapsedForegroundMs += 1_000L
+            val wholeMins = (session.elapsedForegroundMs / 60_000L).toInt()
+            if (wholeMins > session.minutesDeducted) {
+                val delta = wholeMins - session.minutesDeducted
+                session.minutesDeducted = wholeMins
+                val snapshotElapsed = session.elapsedForegroundMs
+                serviceScope.launch {
+                    val today = todayDateString()
+                    ensureUsageRow(pkg, today)
+                    db.dailyUsageDao().addMinutes(pkg, today, delta)
+                    try {
+                        val day = java.time.LocalDate.now().toEpochDay()
+                        val inserted = db.appDailyDao().addMinutes(day, pkg, delta)
+                        if (inserted == 0) {
+                            db.appDailyDao().insertIgnore(
+                                com.bharath.focusguard.data.local.entities.AppDaily(day, pkg, delta)
                             )
                         }
+                        val s = db.dailySummaryDao().get(day)
+                        db.dailySummaryDao().upsert(
+                            (s ?: com.bharath.focusguard.data.local.entities.DailySummary(dateEpochDay = day))
+                                .copy(usedMinutes = (s?.usedMinutes ?: 0) + delta)
+                        )
+                        val monitored = db.monitoredAppDao().getByPackage(pkg)
+                        if (monitored != null) {
+                            val left = monitored.dailyBudgetMinutes - ((db.dailyUsageDao().get(pkg, today)?.minutesUsedToday) ?: 0)
+                            if (left == 5) NotificationHelper.showBudgetLow(applicationContext, monitored.displayName, pkg)
+                        }
+                        val existingState = db.sessionStateDao().getActive(pkg)
+                        if (existingState != null) {
+                            db.sessionStateDao().upsert(
+                                existingState.copy(
+                                    lastResumedAtMillis = now,
+                                    elapsedForegroundMs = snapshotElapsed,
+                                )
+                            )
+                        }
+                    } catch (_: Exception) {}
+                    withContext(Dispatchers.Main) {
+                        com.bharath.focusguard.widget.FocusGuardWidgetProvider.refreshAll(applicationContext)
                     }
                 }
             }
 
-            // â”€â”€ Sub-function 2: Emergency 5-min per-minute notification â”€â”€
+            val remainingMillis = session.remainingForegroundMs
+            if (remainingMillis <= 0L) {
+                expiredPackages.add(pkg)
+                continue
+            }
+
+            if (!session.isEmergency && remainingMillis <= 30_000L && !session.hasNotifiedClosingWarning) {
+                session.hasNotifiedClosingWarning = true
+                serviceScope.launch {
+                    val monitored = db.monitoredAppDao().getByPackage(pkg)
+                    if (monitored != null) {
+                        NotificationHelper.showClosingWarningNotification(
+                            context = applicationContext,
+                            appName = monitored.displayName,
+                            packageName = pkg
+                        )
+                    }
+                }
+            }
+
             if (session.isEmergency) {
                 val remainingMinutes = ceil(remainingMillis / 60_000.0).toInt().coerceIn(1, 4)
                 if (remainingMinutes !in session.notifiedEmergencyMinutes) {
@@ -833,11 +886,14 @@ class FocusGuardAccessibilityService : AccessibilityService() {
                                 return@launch
                             }
                             val session = db.sessionStateDao().getActive(livePkg)
-                            if (session != null && now < session.sessionExpiresAtMillis) {
+                            val targetMs = (session?.sessionLengthMinutes ?: 0) * 60_000L
+                            if (session != null && session.elapsedForegroundMs < targetMs) {
                                 activeSessionMap[livePkg] = ActiveSessionInfo(
                                     packageName = livePkg,
                                     sessionLengthMinutes = session.sessionLengthMinutes,
-                                    sessionExpiresAtMillis = session.sessionExpiresAtMillis,
+                                    targetForegroundMs = targetMs,
+                                    elapsedForegroundMs = session.elapsedForegroundMs,
+                                    minutesDeducted = (session.elapsedForegroundMs / 60_000L).toInt(),
                                     isEmergency = false
                                 )
                             } else {
