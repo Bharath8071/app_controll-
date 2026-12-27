@@ -820,7 +820,7 @@ fun KatonBottomTabBar(
     onTab: (Int) -> Unit,
 ) {
     val colors = LocalKatonColors.current
-    val labels = listOf("HOME", "STATS", "CONFIG")
+    val labels = listOf("HOME", "STATS", "NOTES")
 
     Box(
         modifier = Modifier
