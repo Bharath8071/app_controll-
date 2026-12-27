@@ -1370,16 +1370,16 @@ private fun UsageDonutCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Box(modifier = Modifier.size(106.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.size(96.dp), contentAlignment = Alignment.Center) {
                 if (slices.isEmpty()) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val sw = 27.dp.toPx()
+                        val sw = 10.dp.toPx()
                         val d = size.minDimension - sw
                         drawArc(colors.trackEmpty, 0f, 360f, false, Offset(sw / 2f, sw / 2f), Size(d, d), style = Stroke(sw, cap = StrokeCap.Butt))
                     }
                     Text(
                         text = "0M",
-                        style = katonStyle(KatonFonts.Display, 13.sp, colors.muted),
+                        style = katonStyle(KatonFonts.Display, 14.sp, colors.muted),
                         textAlign = TextAlign.Center,
                         maxLines = 1,
                     )
@@ -1387,7 +1387,7 @@ private fun UsageDonutCard(
                     val total = totalMillis.coerceAtLeast(1L).toFloat()
                     val gapDeg = if (slices.size > 1) 5f else 0f
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val sw = 27.dp.toPx()
+                        val sw = 10.dp.toPx()
                         val d = size.minDimension - sw
                         val topLeft = Offset(sw / 2f, sw / 2f)
                         val arcSize = Size(d, d)
