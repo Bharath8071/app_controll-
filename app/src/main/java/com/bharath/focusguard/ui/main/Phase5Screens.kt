@@ -298,7 +298,7 @@ fun AnalyticsScreen(
                         if (usingRealUsage) "phone usage — last 7 days"
                         else "focus sessions — last 7 days"
                     )
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(18.dp))
 
                     val days = remember(data, today) {
                         (0..6).map { d ->
@@ -325,7 +325,7 @@ fun AnalyticsScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        // Left 2-cut time labels aligned with the 85% bar zone
+                        // Left 2-cut time labels aligned dead-center with the 2 dashed cut lines
                         Box(
                             modifier = Modifier
                                 .width(32.dp)
@@ -335,25 +335,19 @@ fun AnalyticsScreen(
                             val midFrac = 0.85f * (1f - cut1.toFloat() / scale)
                             Text(
                                 text = formatCutLabel(cut2),
-                                fontSize = 9.sp,
-                                color = FgColor.Slate,
-                                fontWeight = FontWeight.SemiBold,
+                                style = katonStyle(KatonFonts.Ui, 9.sp, FgColor.Slate, FontWeight.SemiBold),
                                 textAlign = TextAlign.End,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = (120f * topFrac - 6f).coerceAtLeast(0f).dp),
+                                    .offset(y = (120f * topFrac - 5.5f).dp),
                             )
                             Text(
                                 text = formatCutLabel(cut1),
-                                fontSize = 9.sp,
-                                color = FgColor.Slate,
-                                fontWeight = FontWeight.SemiBold,
+                                style = katonStyle(KatonFonts.Ui, 9.sp, FgColor.Slate, FontWeight.SemiBold),
                                 textAlign = TextAlign.End,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = (120f * midFrac - 6f).coerceAtLeast(0f).dp),
+                                    .offset(y = (120f * midFrac - 5.5f).dp),
                             )
                         }
 
