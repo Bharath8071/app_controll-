@@ -34,13 +34,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
@@ -111,11 +110,19 @@ class MainActivity : ComponentActivity() {
                     val token by viewModel.notionToken.collectAsState()
                     val databaseId by viewModel.notionDatabaseId.collectAsState()
                     val controllerEnabled by viewModel.controllerEnabled.collectAsState()
+                    val rootView = LocalView.current
+                    val revealScope = rememberCoroutineScope()
+                    var revealSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+                    var revealOrigin by remember { mutableStateOf(Offset.Zero) }
+                    val revealProgress = remember { Animatable(0f) }
+
                     val katonDarkTheme by viewModel.katonDarkTheme.collectAsState()
                     LaunchedEffect(katonDarkTheme) {
                         com.bharath.focusguard.ui.theme.KatonThemeState.darkTheme = katonDarkTheme
                         com.bharath.focusguard.data.prefs.UserPreferences.setDarkThemeSync(this@MainActivity, katonDarkTheme)
-                        com.bharath.focusguard.data.prefs.UserPreferences.applyWindowTheme(this@MainActivity, katonDarkTheme)
+                        if (revealSnapshot == null) {
+                            com.bharath.focusguard.data.prefs.UserPreferences.applyWindowTheme(this@MainActivity, katonDarkTheme)
+                        }
                     }
                     LaunchedEffect(controllerEnabled) {
                         if (!controllerEnabled) {
@@ -123,35 +130,33 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    val rootView = LocalView.current
-                    var revealSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
-                    var revealOrigin by remember { mutableStateOf(Offset.Zero) }
-                    val revealProgress = remember { Animatable(0f) }
-
-                    LaunchedEffect(revealSnapshot) {
-                        if (revealSnapshot != null) {
-                            revealProgress.snapTo(0f)
-                            revealProgress.animateTo(
-                                targetValue = 1f,
-                                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
-                            )
-                            revealSnapshot = null
-                        }
-                    }
-
                     val triggerThemeReveal: (Offset) -> Unit = { origin ->
-                        if (rootView.width > 0 && rootView.height > 0) {
-                            try {
-                                val bmp = Bitmap.createBitmap(rootView.width, rootView.height, Bitmap.Config.ARGB_8888)
-                                val canvas = Canvas(bmp)
-                                rootView.draw(canvas)
-                                revealOrigin = origin
-                                revealSnapshot = bmp.asImageBitmap()
-                            } catch (_: Exception) {
-                                revealSnapshot = null
+                        if (revealSnapshot == null) {
+                            val nextDark = !katonDarkTheme
+                            if (rootView.width > 0 && rootView.height > 0) {
+                                try {
+                                    val bmp = Bitmap.createBitmap(rootView.width, rootView.height, Bitmap.Config.ARGB_8888)
+                                    val canvas = Canvas(bmp)
+                                    rootView.draw(canvas)
+                                    revealOrigin = origin
+                                    revealSnapshot = bmp.asImageBitmap()
+                                } catch (_: Exception) {
+                                    revealSnapshot = null
+                                }
+                            }
+                            viewModel.setKatonDarkTheme(nextDark)
+                            if (revealSnapshot != null) {
+                                revealScope.launch {
+                                    revealProgress.snapTo(0f)
+                                    revealProgress.animateTo(
+                                        targetValue = 1f,
+                                        animationSpec = tween(durationMillis = 380, easing = FastOutSlowInEasing),
+                                    )
+                                    revealSnapshot = null
+                                    com.bharath.focusguard.data.prefs.UserPreferences.applyWindowTheme(this@MainActivity, nextDark)
+                                }
                             }
                         }
-                        viewModel.setKatonDarkTheme(!katonDarkTheme)
                     }
 
                     val installedApps by produceState<List<ApplicationInfo>>(initialValue = emptyList()) {
@@ -233,32 +238,24 @@ class MainActivity : ComponentActivity() {
 
                             val snapshot = revealSnapshot
                             if (snapshot != null) {
-                                ComposeCanvas(modifier = Modifier.fillMaxSize()) {
+                                ComposeCanvas(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen),
+                                ) {
                                     val dx = maxOf(revealOrigin.x, size.width - revealOrigin.x)
                                     val dy = maxOf(revealOrigin.y, size.height - revealOrigin.y)
                                     val maxRadius = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
                                     val radius = maxRadius * revealProgress.value
 
-                                    val fullRect = Path().apply {
-                                        addRect(Rect(0f, 0f, size.width, size.height))
-                                    }
-                                    val revealCircle = Path().apply {
-                                        addOval(
-                                            Rect(
-                                                left = revealOrigin.x - radius,
-                                                top = revealOrigin.y - radius,
-                                                right = revealOrigin.x + radius,
-                                                bottom = revealOrigin.y + radius,
-                                            )
+                                    drawImage(snapshot)
+                                    if (radius > 0f) {
+                                        drawCircle(
+                                            color = Color.Transparent,
+                                            radius = radius,
+                                            center = revealOrigin,
+                                            blendMode = BlendMode.Clear,
                                         )
-                                    }
-                                    val remainingMask = Path.combine(
-                                        PathOperation.Difference,
-                                        fullRect,
-                                        revealCircle,
-                                    )
-                                    clipPath(remainingMask) {
-                                        drawImage(snapshot)
                                     }
                                 }
                             }
