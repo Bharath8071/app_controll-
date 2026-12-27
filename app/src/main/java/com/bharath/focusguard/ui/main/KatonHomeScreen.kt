@@ -1352,7 +1352,7 @@ private fun UsageDonutCard(
     onRequestUsage: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val slicePalette = listOf(colors.teal, colors.orange, colors.amber, colors.blue)
+    val slicePalette = listOf(colors.orange, colors.green, colors.amber, colors.blue)
 
     Column(
         modifier = modifier
@@ -1370,19 +1370,24 @@ private fun UsageDonutCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Box(modifier = Modifier.size(106.dp), contentAlignment = Alignment.Center) {
+            Box(modifier = Modifier.size(86.dp), contentAlignment = Alignment.Center) {
                 if (slices.isEmpty()) {
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val sw = 16.dp.toPx()
+                        val sw = 12.dp.toPx()
                         val d = size.minDimension - sw
                         drawArc(colors.trackEmpty, 0f, 360f, false, Offset(sw / 2f, sw / 2f), Size(d, d), style = Stroke(sw, cap = StrokeCap.Butt))
                     }
-                    Text("0M", style = katonStyle(KatonFonts.Display, 16.sp, colors.muted), textAlign = TextAlign.Center)
+                    Text(
+                        text = "0M",
+                        style = katonStyle(KatonFonts.Display, 13.sp, colors.muted),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
                 } else {
                     val total = totalMillis.coerceAtLeast(1L).toFloat()
                     val gapDeg = if (slices.size > 1) 5f else 0f
                     Canvas(modifier = Modifier.fillMaxSize()) {
-                        val sw = 17.dp.toPx()
+                        val sw = 12.dp.toPx()
                         val d = size.minDimension - sw
                         val topLeft = Offset(sw / 2f, sw / 2f)
                         val arcSize = Size(d, d)
@@ -1394,11 +1399,13 @@ private fun UsageDonutCard(
                             startAngle += rawSweep
                         }
                     }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(formatTotalMillis(totalMillis), style = katonStyle(KatonFonts.Display, 15.sp, colors.ink), textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(2.dp))
-                        Text("TODAY", style = katonStyle(KatonFonts.Ui, 9.sp, colors.subtle, FontWeight.Bold, letterSpacing = 0.6.sp), textAlign = TextAlign.Center)
-                    }
+                    Text(
+                        text = formatTotalMillis(totalMillis),
+                        style = katonStyle(KatonFonts.Display, 13.sp, colors.ink),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
                 }
             }
 
