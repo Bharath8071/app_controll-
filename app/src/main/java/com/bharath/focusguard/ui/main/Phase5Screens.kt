@@ -307,98 +307,147 @@ fun AnalyticsScreen(
                         }
                     }
                     val maxDay = (days.maxOfOrNull { it.second } ?: 1).coerceAtLeast(1)
-                    // Scale to the tallest bar OR the budget line, whichever is
-                    // bigger, so the guide line is never pinned incorrectly.
-                    val scale = maxOf(maxDay, budgetPerDay, 1)
+                    val rawScale = maxOf(maxDay, budgetPerDay, 1)
+                    val cutSteps = listOf(15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480)
+                    val cutStep = cutSteps.firstOrNull { it * 2 >= rawScale } ?: 480
+                    val cut1 = cutStep
+                    val cut2 = cutStep * 2
+                    val scale = maxOf(rawScale, cut2)
 
-                    Canvas(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(120.dp)
-                            .pointerInput(days) {
-                                detectTapGestures { offset ->
-                                    val index = (offset.x / (size.width / 7f))
-                                        .toInt()
-                                        .coerceIn(0, 6)
-                                    selectedDay = days[index].first
-                                }
-                            }
-                            .semantics {
-                                contentDescription = days.joinToString {
-                                    "${it.first.dayOfWeek.name.take(2)}: ${it.second}m"
-                                } + ". Tap a bar to see that day's apps."
-                            }
-                    ) {
-                        val bw = size.width / 7f
-                        days.forEachIndexed { i, (day, mins) ->
-                            val barH = size.height * 0.85f * (mins.toFloat() / scale)
-                            val left = i * bw + bw * 0.15f
-                            val barWidth = bw * 0.70f
-                            val isSelected = day == selectedDay
-
-                            // Selected-day column highlight
-                            if (isSelected) {
-                                drawRect(
-                                    color = FgColor.Blue.copy(alpha = 0.09f),
-                                    topLeft = Offset(i * bw, 0f),
-                                    size = Size(bw, size.height * 0.86f),
-                                )
-                            }
-
-                            // Bar fill
-                            if (barH > 0) {
-                                val overBudget = budgetPerDay > 0 && mins > budgetPerDay
-                                val barColor = if (overBudget) FgColor.Red else FgColor.Green
-                                drawRect(
-                                    color = barColor,
-                                    topLeft = Offset(left, size.height * 0.85f - barH),
-                                    size = Size(barWidth, barH),
-                                )
-                                // Sketch-style top border; blue and thicker when selected
-                                drawLine(
-                                    color = if (isSelected) FgColor.Blue else FgColor.Ink,
-                                    start = Offset(left, size.height * 0.85f - barH),
-                                    end = Offset(left + barWidth, size.height * 0.85f - barH),
-                                    strokeWidth = if (isSelected) 4f else 2.5f,
-                                )
-                            }
-                        }
-                        // Budget guide line
-                        if (budgetPerDay > 0) {
-                            val bh = size.height * 0.85f * (budgetPerDay.toFloat() / scale)
-                            drawLine(
-                                FgColor.Blue,
-                                Offset(0f, size.height * 0.85f - bh),
-                                Offset(size.width, size.height * 0.85f - bh),
-                                strokeWidth = 2.5f,
-                                pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 6f)),
-                            )
-                        }
-                        // Baseline
-                        drawLine(FgColor.Ink, Offset(0f, size.height * 0.86f), Offset(size.width, size.height * 0.86f), strokeWidth = 2f)
+                    fun formatCutLabel(mins: Int): String {
+                        if (mins < 60) return "${mins}m"
+                        val h = mins / 60
+                        val rem = mins % 60
+                        return if (rem == 0) "${h}h" else "${h}h${rem}"
                     }
 
-                    // Day labels under the bars. The old chart created a
-                    // fixed Mo–Su label list but never drew it, so the bars
-                    // had no dates and could not match the day they showed.
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        days.forEach { (day, _) ->
-                            val label = day.dayOfWeek.name.take(2)
-                                .lowercase()
-                                .replaceFirstChar { it.uppercase() }
-                            val isSelected = day == selectedDay
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        // Left 2-cut time labels aligned with the 85% bar zone
+                        Box(
+                            modifier = Modifier
+                                .width(32.dp)
+                                .height(120.dp),
+                        ) {
+                            val topFrac = 0.85f * (1f - cut2.toFloat() / scale)
+                            val midFrac = 0.85f * (1f - cut1.toFloat() / scale)
                             Text(
-                                label,
-                                modifier = Modifier.weight(1f),
-                                textAlign = TextAlign.Center,
-                                fontSize = 10.sp,
-                                color = when {
-                                    isSelected -> FgColor.Blue
-                                    day == today -> FgColor.Ink
-                                    else -> FgColor.Slate
-                                },
-                                fontWeight = if (isSelected || day == today) FontWeight.Bold else FontWeight.Normal,
+                                text = formatCutLabel(cut2),
+                                fontSize = 9.sp,
+                                color = FgColor.Slate,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = (120f * topFrac - 6f).coerceAtLeast(0f).dp),
                             )
+                            Text(
+                                text = formatCutLabel(cut1),
+                                fontSize = 9.sp,
+                                color = FgColor.Slate,
+                                fontWeight = FontWeight.SemiBold,
+                                textAlign = TextAlign.End,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = (120f * midFrac - 6f).coerceAtLeast(0f).dp),
+                            )
+                        }
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(120.dp)
+                                    .pointerInput(days) {
+                                        detectTapGestures { offset ->
+                                            val index = (offset.x / (size.width / 7f))
+                                                .toInt()
+                                                .coerceIn(0, 6)
+                                            selectedDay = days[index].first
+                                        }
+                                    }
+                                    .semantics {
+                                        contentDescription = days.joinToString {
+                                            "${it.first.dayOfWeek.name.take(2)}: ${it.second}m"
+                                        }
+                                    }
+                            ) {
+                                val chartH = size.height * 0.85f
+                                val guideColor = FgColor.Ink.copy(alpha = 0.16f)
+                                val dash = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
+                                listOf(cut1, cut2).forEach { cutMins ->
+                                    val y = chartH * (1f - cutMins.toFloat() / scale)
+                                    drawLine(guideColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.5f, pathEffect = dash)
+                                }
+
+                                val bw = size.width / 7f
+                                days.forEachIndexed { i, (day, mins) ->
+                                    val barH = chartH * (mins.toFloat() / scale)
+                                    val left = i * bw + bw * 0.15f
+                                    val barWidth = bw * 0.70f
+                                    val isSelected = day == selectedDay
+
+                                    if (isSelected) {
+                                        drawRect(
+                                            color = FgColor.Blue.copy(alpha = 0.09f),
+                                            topLeft = Offset(i * bw, 0f),
+                                            size = Size(bw, size.height * 0.86f),
+                                        )
+                                    }
+
+                                    if (barH > 0) {
+                                        val overBudget = budgetPerDay > 0 && mins > budgetPerDay
+                                        val barColor = if (overBudget) FgColor.Red else FgColor.Green
+                                        drawRect(
+                                            color = barColor,
+                                            topLeft = Offset(left, chartH - barH),
+                                            size = Size(barWidth, barH),
+                                        )
+                                        drawLine(
+                                            color = if (isSelected) FgColor.Blue else FgColor.Ink,
+                                            start = Offset(left, chartH - barH),
+                                            end = Offset(left + barWidth, chartH - barH),
+                                            strokeWidth = if (isSelected) 4f else 2.5f,
+                                        )
+                                    }
+                                }
+                                if (budgetPerDay > 0) {
+                                    val bh = chartH * (budgetPerDay.toFloat() / scale)
+                                    drawLine(
+                                        FgColor.Blue,
+                                        Offset(0f, chartH - bh),
+                                        Offset(size.width, chartH - bh),
+                                        strokeWidth = 2.5f,
+                                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 6f)),
+                                    )
+                                }
+                                drawLine(FgColor.Ink, Offset(0f, size.height * 0.86f), Offset(size.width, size.height * 0.86f), strokeWidth = 2f)
+                            }
+
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                days.forEach { (day, _) ->
+                                    val label = day.dayOfWeek.name.take(2)
+                                        .lowercase()
+                                        .replaceFirstChar { it.uppercase() }
+                                    val isSelected = day == selectedDay
+                                    Text(
+                                        label,
+                                        modifier = Modifier.weight(1f),
+                                        textAlign = TextAlign.Center,
+                                        fontSize = 10.sp,
+                                        color = when {
+                                            isSelected -> FgColor.Blue
+                                            day == today -> FgColor.Ink
+                                            else -> FgColor.Slate
+                                        },
+                                        fontWeight = if (isSelected || day == today) FontWeight.Bold else FontWeight.Normal,
+                                    )
+                                }
+                            }
                         }
                     }
 
@@ -410,34 +459,34 @@ fun AnalyticsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            horizontalAlignment = Alignment.Start,
+                        ) {
                             Text(
                                 dayDisplayLabel(selectedDay, today),
                                 style = MaterialTheme.typography.titleMedium,
                                 color = FgColor.Ink,
                                 fontWeight = FontWeight.Bold,
+                                textAlign = TextAlign.Start,
                             )
                             Text(
-                                "tap a bar to see that day's apps",
+                                if (usingRealUsage) "from Android usage access"
+                                else "recorded by FocusGuard sessions — enable usage access for real phone time",
                                 color = FgColor.Slate,
                                 fontSize = 10.sp,
+                                textAlign = TextAlign.Start,
                             )
                         }
+                        Spacer(Modifier.width(10.dp))
                         Text(
                             formatMinutes(selectedMinutes),
                             style = MaterialTheme.typography.titleLarge,
                             color = FgColor.Ink,
                             fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.End,
                         )
                     }
-
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        if (usingRealUsage) "from Android usage access"
-                        else "recorded by FocusGuard sessions — enable usage access for real phone time",
-                        color = FgColor.Slate,
-                        fontSize = 10.sp,
-                    )
                 }
             }
         }
