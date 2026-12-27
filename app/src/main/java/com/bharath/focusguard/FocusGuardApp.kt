@@ -16,6 +16,8 @@ class FocusGuardApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        com.bharath.focusguard.ui.theme.KatonThemeState.darkTheme =
+            com.bharath.focusguard.data.prefs.UserPreferences.isDarkThemeSync(this)
         scheduleDailyResetWorker()
         seedDefaultMonitoredApps()
         // No service to start here anymore — FocusGuardAccessibilityService

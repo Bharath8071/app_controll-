@@ -293,7 +293,9 @@ fun KatonTheme(
         LaunchedEffect(Unit) {
             try {
                 val prefs = UserPreferences(context)
-                KatonThemeState.darkTheme = prefs.katonDarkTheme.first()
+                val dark = prefs.katonDarkTheme.first()
+                KatonThemeState.darkTheme = dark
+                UserPreferences.setDarkThemeSync(context, dark)
                 val enabled = prefs.controllerEnabled.first()
                 if (!enabled) KatonThemeState.damage = 1f
             } catch (_: Exception) {

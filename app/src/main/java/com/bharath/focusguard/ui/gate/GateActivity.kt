@@ -33,6 +33,7 @@ class GateActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.bharath.focusguard.data.prefs.UserPreferences.applyWindowTheme(this)
 
         val pkg         = intent.getStringExtra(FocusGuardAccessibilityService.EXTRA_PKG) ?: run { goHome(); return }
         val minutesLeft = intent.getIntExtra(FocusGuardAccessibilityService.EXTRA_MINUTES, 0).coerceAtLeast(1)

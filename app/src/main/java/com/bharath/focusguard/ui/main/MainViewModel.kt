@@ -64,9 +64,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * false = White Studio (light, default), true = Dark Grid.
      */
     val katonDarkTheme: StateFlow<Boolean> =
-        prefs.katonDarkTheme.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+        prefs.katonDarkTheme.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            UserPreferences.isDarkThemeSync(application),
+        )
 
     fun setKatonDarkTheme(dark: Boolean) {
+        com.bharath.focusguard.ui.theme.KatonThemeState.darkTheme = dark
+        UserPreferences.setDarkThemeSync(getApplication(), dark)
         viewModelScope.launch { prefs.setKatonDarkTheme(dark) }
     }
 

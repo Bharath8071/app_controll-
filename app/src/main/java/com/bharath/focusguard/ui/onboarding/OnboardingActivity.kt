@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 class OnboardingActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        UserPreferences.applyWindowTheme(this)
         setContent {
             FocusGuardLightTheme {
                 OnboardingFlow(onDone = {

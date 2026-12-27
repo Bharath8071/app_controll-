@@ -82,6 +82,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.bharath.focusguard.data.prefs.UserPreferences.applyWindowTheme(this)
 
         usageAccessGranted.value = PermissionUtils.hasUsageAccess(this)
 
@@ -113,6 +114,8 @@ class MainActivity : ComponentActivity() {
                     val katonDarkTheme by viewModel.katonDarkTheme.collectAsState()
                     LaunchedEffect(katonDarkTheme) {
                         com.bharath.focusguard.ui.theme.KatonThemeState.darkTheme = katonDarkTheme
+                        com.bharath.focusguard.data.prefs.UserPreferences.setDarkThemeSync(this@MainActivity, katonDarkTheme)
+                        com.bharath.focusguard.data.prefs.UserPreferences.applyWindowTheme(this@MainActivity, katonDarkTheme)
                     }
                     LaunchedEffect(controllerEnabled) {
                         if (!controllerEnabled) {

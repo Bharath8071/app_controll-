@@ -143,6 +143,7 @@ class UserPreferences(private val context: Context) {
     val katonDarkTheme: Flow<Boolean> = context.dataStore.data.map { it[KATON_DARK_THEME] ?: false }
 
     suspend fun setKatonDarkTheme(dark: Boolean) {
+        setDarkThemeSync(context, dark)
         context.dataStore.edit { prefs -> prefs[KATON_DARK_THEME] = dark }
     }
 
@@ -219,5 +220,29 @@ class UserPreferences(private val context: Context) {
         private val LOCAL_CHECKLIST_JSON = stringPreferencesKey("local_checklist_json")
         private val DEFAULT_DAILY_BUDGET_MINUTES = intPreferencesKey("default_daily_budget_minutes")
         private val LAST_BUDGET_RESET_DATE = stringPreferencesKey("last_budget_reset_date")
+
+        private const val SYNC_PREFS = "focusguard_sync_theme"
+
+        fun isDarkThemeSync(context: Context): Boolean =
+            context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+                .getBoolean("katon_dark_theme", false)
+
+        fun setDarkThemeSync(context: Context, dark: Boolean) {
+            context.getSharedPreferences(SYNC_PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean("katon_dark_theme", dark)
+                .apply()
+        }
+
+        fun applyWindowTheme(activity: android.app.Activity, dark: Boolean = isDarkThemeSync(activity)) {
+            val bgColor = if (dark) 0xFF060606.toInt() else 0xFFEFEEF3.toInt()
+            val window = activity.window
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bgColor))
+            window.statusBarColor = bgColor
+            window.navigationBarColor = bgColor
+            val controller = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = !dark
+            controller.isAppearanceLightNavigationBars = !dark
+        }
     }
 }
