@@ -12,6 +12,10 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,8 +33,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -107,6 +120,37 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
+                    val rootView = LocalView.current
+                    var revealSnapshot by remember { mutableStateOf<ImageBitmap?>(null) }
+                    var revealOrigin by remember { mutableStateOf(Offset.Zero) }
+                    val revealProgress = remember { Animatable(0f) }
+
+                    LaunchedEffect(revealSnapshot) {
+                        if (revealSnapshot != null) {
+                            revealProgress.snapTo(0f)
+                            revealProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = tween(durationMillis = 420, easing = FastOutSlowInEasing),
+                            )
+                            revealSnapshot = null
+                        }
+                    }
+
+                    val triggerThemeReveal: (Offset) -> Unit = { origin ->
+                        if (rootView.width > 0 && rootView.height > 0) {
+                            try {
+                                val bmp = Bitmap.createBitmap(rootView.width, rootView.height, Bitmap.Config.ARGB_8888)
+                                val canvas = Canvas(bmp)
+                                rootView.draw(canvas)
+                                revealOrigin = origin
+                                revealSnapshot = bmp.asImageBitmap()
+                            } catch (_: Exception) {
+                                revealSnapshot = null
+                            }
+                        }
+                        viewModel.setKatonDarkTheme(!katonDarkTheme)
+                    }
+
                     val installedApps by produceState<List<ApplicationInfo>>(initialValue = emptyList()) {
                         value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                             packageManager.getInstalledApplications(PackageManager.GET_META_DATA)
@@ -115,70 +159,108 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    MainScreen(
-                        apps = apps,
-                        installedApps = installedApps,
-                        packageManager = packageManager,
-                        notionToken = token,
-                        notionDatabaseId = databaseId,
-                        controllerEnabled = controllerEnabled,
-                        onSetControllerEnabled = viewModel::setControllerEnabled,
-                        onRequestNotificationPermission = {
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                                notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                PermissionUtils.openNotificationSettings(this@MainActivity)
+                    CompositionLocalProvider(
+                        com.bharath.focusguard.ui.theme.LocalThemeReveal provides triggerThemeReveal,
+                    ) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            MainScreen(
+                                apps = apps,
+                                installedApps = installedApps,
+                                packageManager = packageManager,
+                                notionToken = token,
+                                notionDatabaseId = databaseId,
+                                controllerEnabled = controllerEnabled,
+                                onSetControllerEnabled = viewModel::setControllerEnabled,
+                                onRequestNotificationPermission = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        PermissionUtils.openNotificationSettings(this@MainActivity)
+                                    }
+                                },
+                                onAddApp = { info, budget -> viewModel.addApp(info, packageManager, budget) },
+                                onUpdateBudget = viewModel::updateBudget,
+                                onRemove = viewModel::removeApp,
+                                onSaveNotion = viewModel::saveNotion,
+                                onOpenPermissions = { showPerms = true },
+                                currentTab = tab,
+                                onTab = {
+                                    tab = it
+                                    // Refresh whenever Home or Stats tab is opened; otherwise
+                                    // session/usage rows written while the app was in the
+                                    // background may not be reflected until the next resume.
+                                    if (it == 0 || it == 1) {
+                                        viewModel.refreshStats()
+                                        viewModel.loadUsageCard(application)
+                                    }
+                                },
+                                windows = viewModel.windows.collectAsState().value,
+                                streak = viewModel.streakDays.collectAsState().value,
+                                weekly = viewModel.weeklyAppMinutes,
+                                realWeekly = viewModel.weeklyRealUsage,
+                                budgetPerDay = viewModel.defaultDailyBudgetMinutes.collectAsState().value,
+                                onToggleWindow = { viewModel.saveWindow(it) },
+                                onDeleteWindow = { viewModel.deleteWindow(it) },
+                                onAddWindow = { showEditor = true },
+                                onBlockNow = { showBlockNow = true },
+                                usageGranted = usageAccessGranted.value,
+                                usageTop = viewModel.usageTop,
+                                todayPhoneUsage = viewModel.todayPhoneUsage,
+                                onRequestUsage = { PermissionUtils.requestUsageAccess(this@MainActivity) },
+                                darkTheme = katonDarkTheme,
+                                onToggleTheme = { viewModel.setKatonDarkTheme(!katonDarkTheme) },
+                                checklistSource = viewModel.checklistSource.collectAsState().value,
+                                onSelectChecklistSource = viewModel::setChecklistSource,
+                                localChecklist = viewModel.localChecklist.collectAsState().value,
+                                onAddLocalTask = viewModel::addLocalTask,
+                                onToggleLocalTask = viewModel::toggleLocalTask,
+                                onDeleteLocalTask = viewModel::deleteLocalTask,
+                                onSwapLocalTask = viewModel::swapLocalTask,
+                                onAddLocalSubTask = viewModel::addLocalSubTask,
+                                onToggleLocalSubTask = viewModel::toggleLocalSubTask,
+                                onDeleteLocalSubTask = viewModel::deleteLocalSubTask,
+                                notionTasks = viewModel.notionTasks.collectAsState().value,
+                                isSyncingNotion = viewModel.isSyncingNotion,
+                                onSyncNotionTasks = viewModel::syncNotionTasks,
+                                onToggleNotionTask = viewModel::toggleNotionTask,
+                                onSwapNotionTask = viewModel::swapNotionTask,
+                                defaultDailyBudgetMinutes = viewModel.defaultDailyBudgetMinutes.collectAsState().value,
+                                onSetDefaultDailyBudgetMinutes = viewModel::setDefaultDailyBudgetMinutes,
+                            )
+
+                            val snapshot = revealSnapshot
+                            if (snapshot != null) {
+                                ComposeCanvas(modifier = Modifier.fillMaxSize()) {
+                                    val dx = maxOf(revealOrigin.x, size.width - revealOrigin.x)
+                                    val dy = maxOf(revealOrigin.y, size.height - revealOrigin.y)
+                                    val maxRadius = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+                                    val radius = maxRadius * revealProgress.value
+
+                                    val fullRect = Path().apply {
+                                        addRect(Rect(0f, 0f, size.width, size.height))
+                                    }
+                                    val revealCircle = Path().apply {
+                                        addOval(
+                                            Rect(
+                                                left = revealOrigin.x - radius,
+                                                top = revealOrigin.y - radius,
+                                                right = revealOrigin.x + radius,
+                                                bottom = revealOrigin.y + radius,
+                                            )
+                                        )
+                                    }
+                                    val remainingMask = Path.combine(
+                                        PathOperation.Difference,
+                                        fullRect,
+                                        revealCircle,
+                                    )
+                                    clipPath(remainingMask) {
+                                        drawImage(snapshot)
+                                    }
+                                }
                             }
-                        },
-                        onAddApp = { info, budget -> viewModel.addApp(info, packageManager, budget) },
-                        onUpdateBudget = viewModel::updateBudget,
-                        onRemove = viewModel::removeApp,
-                        onSaveNotion = viewModel::saveNotion,
-                        onOpenPermissions = { showPerms = true },
-                        currentTab = tab,
-                        onTab = {
-                            tab = it
-                            // Refresh whenever Home or Stats tab is opened; otherwise
-                            // session/usage rows written while the app was in the
-                            // background may not be reflected until the next resume.
-                            if (it == 0 || it == 1) {
-                                viewModel.refreshStats()
-                                viewModel.loadUsageCard(application)
-                            }
-                        },
-                        windows = viewModel.windows.collectAsState().value,
-                        streak = viewModel.streakDays.collectAsState().value,
-                        weekly = viewModel.weeklyAppMinutes,
-                        realWeekly = viewModel.weeklyRealUsage,
-                        budgetPerDay = viewModel.defaultDailyBudgetMinutes.collectAsState().value,
-                        onToggleWindow = { viewModel.saveWindow(it) },
-                        onDeleteWindow = { viewModel.deleteWindow(it) },
-                        onAddWindow = { showEditor = true },
-                        onBlockNow = { showBlockNow = true },
-                        usageGranted = usageAccessGranted.value,
-                        usageTop = viewModel.usageTop,
-                        todayPhoneUsage = viewModel.todayPhoneUsage,
-                        onRequestUsage = { PermissionUtils.requestUsageAccess(this@MainActivity) },
-                        darkTheme = katonDarkTheme,
-                        onToggleTheme = { viewModel.setKatonDarkTheme(!katonDarkTheme) },
-                        checklistSource = viewModel.checklistSource.collectAsState().value,
-                        onSelectChecklistSource = viewModel::setChecklistSource,
-                        localChecklist = viewModel.localChecklist.collectAsState().value,
-                        onAddLocalTask = viewModel::addLocalTask,
-                        onToggleLocalTask = viewModel::toggleLocalTask,
-                        onDeleteLocalTask = viewModel::deleteLocalTask,
-                        onSwapLocalTask = viewModel::swapLocalTask,
-                        onAddLocalSubTask = viewModel::addLocalSubTask,
-                        onToggleLocalSubTask = viewModel::toggleLocalSubTask,
-                        onDeleteLocalSubTask = viewModel::deleteLocalSubTask,
-                        notionTasks = viewModel.notionTasks.collectAsState().value,
-                        isSyncingNotion = viewModel.isSyncingNotion,
-                        onSyncNotionTasks = viewModel::syncNotionTasks,
-                        onToggleNotionTask = viewModel::toggleNotionTask,
-                        onSwapNotionTask = viewModel::swapNotionTask,
-                        defaultDailyBudgetMinutes = viewModel.defaultDailyBudgetMinutes.collectAsState().value,
-                        onSetDefaultDailyBudgetMinutes = viewModel::setDefaultDailyBudgetMinutes,
-                    )
+                        }
+                    }
                     if (showEditor) {
                         WindowEditorDialog(
                             existing = viewModel.windows.collectAsState().value,
@@ -1076,16 +1158,21 @@ private fun KatonSettingsDrawerContent(
             Spacer(Modifier.height(6.dp))
 
             // Theme Switcher
+            val triggerReveal = com.bharath.focusguard.ui.theme.LocalThemeReveal.current
+            var themeCardCenter by remember { mutableStateOf(Offset.Zero) }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { coords -> themeCardCenter = coords.boundsInRoot().center }
                     .verdiqtBox(
                         colors = colors,
                         background = colors.cardBg,
                         cornerRadius = KatonRadius.Card,
                         shadowOffset = if (colors.isDark) 0.dp else 2.dp,
                     )
-                    .clickable { onToggleTheme() }
+                    .clickable {
+                        if (triggerReveal != null) triggerReveal(themeCardCenter) else onToggleTheme()
+                    }
                     .padding(14.dp),
             ) {
                 Row(

@@ -77,6 +77,8 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -942,16 +944,21 @@ fun KatonTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val triggerReveal = com.bharath.focusguard.ui.theme.LocalThemeReveal.current
+            var toggleCenter by remember { mutableStateOf(Offset.Zero) }
             Box(
                 modifier = Modifier
                     .height(38.dp)
+                    .onGloballyPositioned { coords -> toggleCenter = coords.boundsInRoot().center }
                     .verdiqtBox(
                         colors = colors,
                         background = if (darkTheme) colors.cardBg else colors.amber,
                         cornerRadius = KatonRadius.Control,
                         shadowOffset = if (colors.isDark) 0.dp else 2.dp,
                     )
-                    .clickable { onToggleTheme() }
+                    .clickable {
+                        if (triggerReveal != null) triggerReveal(toggleCenter) else onToggleTheme()
+                    }
                     .padding(horizontal = 12.dp)
                     .semantics {
                         contentDescription = if (darkTheme) "Switch to Light theme" else "Switch to Dark theme"

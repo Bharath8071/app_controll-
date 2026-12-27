@@ -277,6 +277,8 @@ private fun katonTypography(ink: Color): Typography = Typography(
     labelSmall = katonStyle(KatonFonts.Ui, 11.sp, ink, FontWeight.Bold, letterSpacing = 0.4.sp),
 )
 
+val LocalThemeReveal = compositionLocalOf<((Offset) -> Unit)?> { null }
+
 @Composable
 fun KatonTheme(
     darkTheme: Boolean = KatonThemeState.darkTheme,
